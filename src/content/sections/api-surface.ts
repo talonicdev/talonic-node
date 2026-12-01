@@ -214,12 +214,12 @@ const filtered = await talonic.documents.filter({
   limit: 25,
 })
 
-console.log(filtered.total)      // 47
-console.log(filtered.documents)  // [{ id: '...', filename: '...', fieldValues: { ... } }, ...]`,
+console.log(filtered.total)  // 47
+console.log(filtered.data)   // [{ id: '...', filename: '...', field_values: { ... } }, ...]`,
       },
       {
         type: "paragraph",
-        text: "The **filter()** method lets you query documents by extracted field values using composable conditions. Each condition specifies a `field` (canonical name like `'vendor.name'`) or `fieldId` (UUID), an `operator` (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `contains`, `is_empty`, `is_not_empty`), and a `value`. The `between` operator also accepts `valueTo` for range queries. Results include `fieldValues` with the matched field data for each document hit. You can optionally scope results to a specific source connection with `source_connection_id`.",
+        text: "The **filter()** method lets you query documents by extracted field values using composable conditions. Each condition specifies a `field` (canonical name like `'vendor.name'`) or `fieldId` (UUID), an `operator` (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `contains`, `is_empty`, `is_not_empty`), and a `value`. The `between` operator also accepts `valueTo` for range queries. The matching documents are in `data`, each with its extracted values under `field_values`, and `total` counts the matches across all pages. You can optionally scope results to a specific source connection with `source_connection_id`.",
       },
       {
         type: "code",
@@ -337,28 +337,20 @@ await writeFile('./export.csv', csvData)`,
       },
       {
         type: "paragraph",
-        text: "The **patch()** method submits field-level corrections back to the extraction. Corrections improve future extraction accuracy for similar documents by feeding the correction loop, so submitting them is worth the effort even if you fix the value downstream. Each correction specifies the `field` name, the corrected `value`, and an optional `reason` string explaining the change. The `propagate` parameter controls scope: `'this_document_only'` (default) applies the correction to this extraction only, while `'all_similar'` propagates it to similar extractions across your workspace.",
+        text: "The **patch()** method corrects extracted values. Pass a flat object that maps each field name to its corrected value; only the fields you list change. A corrected value is stored as a new version and locked at confidence 1.0. The response is the updated extraction. Values that a reviewer already confirmed, or that are waiting for approval, are not overwritten; they are reported in `cells_skipped`.",
       },
       {
         type: "code",
         language: "typescript",
         title: "Submit corrections",
-        code: `// Submit field-level corrections to improve future accuracy
-await talonic.extractions.patch('ext_xyz789', {
-  corrections: [
-    {
-      field: 'vendor_name',
-      value: 'Acme Corporation',
-      reason: 'Full legal name required',
-    },
-    {
-      field: 'total_amount',
-      value: 14250.00,
-      reason: 'OCR misread decimal separator',
-    },
-  ],
-  propagate: 'all_similar', // apply to similar documents too
-})`,
+        code: `// Correct extracted values: field name -> corrected value
+const corrected = await talonic.extractions.patch('ext_xyz789', {
+  vendor_name: 'Acme Corporation',
+  total_amount: 14250.00,
+})
+
+console.log(corrected.data)           // the extraction's values after the correction
+console.log(corrected.cells_skipped)  // values left unchanged (reviewed or awaiting approval)`,
       },
       {
         type: "paragraph",
@@ -382,7 +374,7 @@ await talonic.extractions.patch('ext_xyz789', {
       {
         question: "What does the patch() method do?",
         answer:
-          "It submits field-level corrections to an extraction result. Each correction specifies a field name, corrected value, and optional reason. Corrections are fed back into the extraction engine to improve accuracy for similar documents in future runs. Use the propagate parameter to control whether corrections apply to this document only or all similar documents.",
+          "It corrects extracted values of one extraction. Pass an object that maps field names to corrected values. Each corrected value is stored as a new version and locked at confidence 1.0; values a reviewer already confirmed, or that are waiting for approval, are left unchanged and reported in cells_skipped.",
       },
       {
         question: "Can a document have multiple extractions?",

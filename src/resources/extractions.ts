@@ -1,3 +1,4 @@
+import { TalonicError } from "../errors.js"
 import type { Transport } from "../transport.js"
 import type { WithRateLimit } from "../types.js"
 import type { Pagination } from "./pagination.js"
@@ -69,18 +70,83 @@ export interface ListExtractionsParams {
 }
 
 /**
- * Body for patching extracted field values.
+ * Corrections for `talonic.extractions.patch()`: a flat map of field name
+ * to corrected value, exactly what the API reads.
+ *
+ * @example
+ * ```ts
+ * await talonic.extractions.patch(id, { vendor_name: "Acme Ltd.", total_amount: 14500 })
+ * ```
  *
  * @public
  */
-export interface PatchExtractionParams {
+export type ExtractionCorrections = Record<string, unknown>
+
+/**
+ * The list form accepted before 0.1.25. Still accepted and flattened to
+ * the field → value map; `reason` and `propagate` were never read by the
+ * API and are dropped.
+ *
+ * @deprecated Pass a flat `{ field: value }` map instead.
+ * @public
+ */
+export interface LegacyPatchExtractionParams {
   corrections: Array<{
     field: string
     value: unknown
     reason?: string
   }>
-  /** Default: `"this_document_only"`. */
   propagate?: "this_document_only" | "all_similar"
+}
+
+/**
+ * Argument of `talonic.extractions.patch()`.
+ *
+ * @public
+ */
+export type PatchExtractionParams = ExtractionCorrections | LegacyPatchExtractionParams
+
+type LegacyCorrection = { field: string; value: unknown }
+
+function isLegacyCorrectionList(value: unknown): value is LegacyCorrection[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        typeof (item as { field?: unknown }).field === "string" &&
+        "value" in item,
+    )
+  )
+}
+
+/**
+ * Build the PATCH body: `{ field: value }`.
+ *
+ * The API stores every top-level key as a field, so the older
+ * `{ corrections: [...] }` wrapper must never reach the wire: it was
+ * saved as a field literally called "corrections".
+ *
+ * @internal
+ */
+function correctionsBody(params: PatchExtractionParams): Record<string, unknown> {
+  const list = (params as { corrections?: unknown }).corrections
+  const body: Record<string, unknown> = {}
+  if (isLegacyCorrectionList(list)) {
+    for (const item of list) body[item.field] = item.value
+  } else {
+    Object.assign(body, params)
+  }
+  if (Object.keys(body).length === 0) {
+    throw new TalonicError({
+      code: "missing_corrections",
+      message: "patch requires at least one correction: pass { field_name: corrected_value }",
+      status: 0,
+      retryable: false,
+    })
+  }
+  return body
 }
 
 /**
@@ -149,8 +215,15 @@ export class Extractions {
   }
 
   /**
-   * Submit corrections for specific fields in an extraction. Corrections
-   * are logged and can be propagated to similar extractions.
+   * Correct extracted values: pass a flat map of field name to corrected
+   * value. Corrected fields are locked at confidence 1.0. Fields the
+   * platform withholds (reviewed, or waiting for approval) come back in
+   * `cells_skipped`.
+   *
+   * @example
+   * ```ts
+   * await talonic.extractions.patch(id, { vendor_name: "Acme Ltd." })
+   * ```
    */
   async patch(
     id: string,
@@ -159,7 +232,7 @@ export class Extractions {
     const result = await this.#transport.request<PatchExtractionResult>({
       method: "PATCH",
       path: `/v1/extractions/${encodeURIComponent(id)}/data`,
-      body: params,
+      body: correctionsBody(params),
     })
     return result.data
   }

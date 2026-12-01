@@ -75,6 +75,8 @@ export type {
   Extraction,
   ExtractionList,
   ListExtractionsParams,
+  ExtractionCorrections,
+  LegacyPatchExtractionParams,
   PatchExtractionParams,
   PatchExtractionResult,
 } from "./resources/extractions.js"

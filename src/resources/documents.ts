@@ -157,30 +157,33 @@ export interface ReExtractResult {
 
 /**
  * A document as returned by the filter endpoint. The shape differs from
- * the list/get response: id is present, plus optional name/filename,
- * sourceId, uploadedAt, and the matched fieldValues.
+ * the list/get response: next to the document's own attributes it carries
+ * `field_values`, the extracted values keyed by field.
  *
  * @public
  */
 export interface FilterDocumentHit {
   id: string
-  name?: string
   filename?: string
-  sourceId?: string
-  uploadedAt?: string
-  fieldValues?: Record<string, unknown>
+  display_name?: string | null
+  status?: string
+  created_at?: string
+  source_connection_id?: string
+  /** Extracted values of this document, keyed by field. */
+  field_values?: Record<string, unknown>
+  [key: string]: unknown
 }
 
 /**
- * Result of `talonic.documents.filter()`.
+ * Result of `talonic.documents.filter()`: the matching documents are in
+ * `data`, the number of matches across all pages in `total`.
  *
  * @public
  */
 export interface FilterDocumentsResult {
-  documents: FilterDocumentHit[]
+  data: FilterDocumentHit[]
   total: number
-  page?: number
-  limit?: number
+  links?: Record<string, string>
 }
 
 /**

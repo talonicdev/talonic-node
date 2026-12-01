@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.25] - 2026-08-29
+## [0.1.25] - 2026-12-01
+
+### Fixed
+
+- `extractions.patch()` sends the flat `{ field: value }` map the API reads. It used to send `{ corrections: [...], propagate }`, which the API stored as a field literally called `corrections`, so no value was corrected. Pass `{ vendor_name: "Acme Ltd." }`; the older list form is still accepted and flattened (`reason` and `propagate` were never read by the API and are dropped). An empty set of corrections is rejected before a request is made.
+- `documents.filter()` is typed as the API answers: the matches are in `data` (each with `field_values`), next to `total` and `links`. The previous types named `documents` and `fieldValues`, which were always `undefined` at run time.
+- Docs (`docs/sections.json` and `src/content/sections/*`) describe both calls as they work.
 
 ### Changed
+
+- The package is published through npm trusted publishing (OIDC) with provenance; the long-lived token it used expired in August, which is why 0.1.25 was never released then.
 
 - Documentation quality pass across both docs surfaces (`docs/sections.json`, which feeds talonic.com/docs/sdk, and `src/content/sections/*`), addressing the 2026-08-29 site audit:
   - Six rendered sections that were bare code blocks (`sdk-quickstart`, `sdk-configuration`, `sdk-documents`, `sdk-extractions`, `sdk-schemas`, `sdk-jobs`) now carry full prose, response-shape examples, FAQs, and callouts.

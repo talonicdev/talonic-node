@@ -273,18 +273,43 @@ describe("talonic.extractions", () => {
     expect(lastCall(fetchFn)[0]).toContain("format=csv")
   })
 
-  it("patch -> PATCH /v1/extractions/:id/data with JSON body", async () => {
+  it("patch sends the flat field -> value map the API expects", async () => {
     const { talonic, fetchFn } = makeClient({ id: "ext_1" })
-    await talonic.extractions.patch("ext_1", {
-      corrections: [{ field: "total_amount", value: 14500, reason: "tax" }],
-      propagate: "all_similar",
-    })
+    await talonic.extractions.patch("ext_1", { total_amount: 14500, vendor_name: "Acme" })
     const [url, init] = lastCall(fetchFn)
     expect(url).toContain("/v1/extractions/ext_1/data")
     expect(init.method).toBe("PATCH")
-    const body = JSON.parse(init.body as string) as { corrections: unknown[]; propagate: string }
-    expect(body.corrections).toHaveLength(1)
-    expect(body.propagate).toBe("all_similar")
+    expect(JSON.parse(init.body as string)).toEqual({ total_amount: 14500, vendor_name: "Acme" })
+  })
+
+  it("patch flattens the older corrections list instead of sending the wrapper", async () => {
+    // The API reads the body as { field: value }. A `corrections` wrapper was
+    // stored as a field literally called "corrections".
+    const { talonic, fetchFn } = makeClient({ id: "ext_1" })
+    await talonic.extractions.patch("ext_1", {
+      corrections: [
+        { field: "total_amount", value: 14500, reason: "tax" },
+        { field: "vendor_name", value: "Acme" },
+      ],
+      propagate: "all_similar",
+    })
+    const body = JSON.parse(lastCall(fetchFn)[1].body as string) as Record<string, unknown>
+    expect(body).toEqual({ total_amount: 14500, vendor_name: "Acme" })
+  })
+
+  it("patch keeps a correction whose new value is null", async () => {
+    const { talonic, fetchFn } = makeClient({ id: "ext_1" })
+    await talonic.extractions.patch("ext_1", { due_date: null })
+    expect(JSON.parse(lastCall(fetchFn)[1].body as string)).toEqual({ due_date: null })
+  })
+
+  it("patch without any correction fails before a request is made", async () => {
+    const { talonic, fetchFn } = makeClient({ id: "ext_1" })
+    await expect(talonic.extractions.patch("ext_1", {})).rejects.toThrow(/at least one/)
+    await expect(talonic.extractions.patch("ext_1", { corrections: [] })).rejects.toThrow(
+      /at least one/,
+    )
+    expect(fetchFn).not.toHaveBeenCalled()
   })
 })
 
@@ -418,6 +443,19 @@ describe("talonic.fields", () => {
 })
 
 describe("talonic.documents.filter", () => {
+  it("returns the matches under data, as the API sends them", async () => {
+    const { talonic } = makeClient({
+      data: [{ id: "doc_1", filename: "invoice.pdf", field_values: { total_amount: 1234.5 } }],
+      total: 1,
+    })
+    const result = await talonic.documents.filter({
+      conditions: [{ field: "total_amount", operator: "gt", value: 1000 }],
+    })
+    expect(result.total).toBe(1)
+    expect(result.data[0]?.id).toBe("doc_1")
+    expect(result.data[0]?.field_values?.["total_amount"]).toBe(1234.5)
+  })
+
   it("passes a canonical field name straight through to the API in fieldId", async () => {
     const { talonic, fetchFn } = makeClient({ documents: [], total: 0 })
     await talonic.documents.filter({

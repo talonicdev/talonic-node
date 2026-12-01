@@ -76,7 +76,7 @@ await talonic.extractions.list({ document_id })
 await talonic.extractions.get(id)
 await talonic.extractions.getData(id)             // returns object
 await talonic.extractions.getData(id, { format: "csv" })  // returns string
-await talonic.extractions.patch(id, { corrections: [...] })
+await talonic.extractions.patch(id, { vendor_name: "Acme Ltd." })
 
 // Schemas
 await talonic.schemas.list()
