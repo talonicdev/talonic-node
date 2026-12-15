@@ -90,6 +90,7 @@ EXTRACT OPTIONS
   --schema='<json>'                         Inline schema (any of the three formats)
   --schema-id=<id>                          Use a saved schema by ID
   --instructions='<text>'                   Natural-language extraction guidance
+  --include-provenance                      Request field evidence
   --include-markdown                        Include OCR markdown in the response
 
 ENVIRONMENT
@@ -190,6 +191,7 @@ export async function dispatch(
     const instructions = parsed.flags["instructions"]
     if (typeof instructions === "string") params.instructions = instructions
 
+    if (parsed.flags["include-provenance"] === true) params.include_provenance = true
     if (parsed.flags["include-markdown"] === true) params.include_markdown = true
 
     out(JSON.stringify(await talonic.extract(params), null, 2))

@@ -71,38 +71,58 @@ export interface ExtractParams {
   instructions?: string
   /** When true, the response includes the OCR-converted markdown. */
   include_markdown?: boolean
+  /** Request field evidence when available. */
+  include_provenance?: boolean
+  /** Reuse the same key only for retries of the same request (maximum 64 characters). */
+  idempotency_key?: string
   /** Additional extraction options forwarded to the API. */
   options?: ExtractOptions
 }
 
-/**
- * Result of a successful extraction. Mirrors the production API response
- * shape exactly, including its nested `document`, `schema`, `processing`,
- * and `links` objects.
- *
- * @public
- */
-export interface ExtractResult {
-  /** Stable identifier for this extraction. */
-  extraction_id: string
-  /** Server-assigned request ID for support and debugging. */
-  request_id?: string
-  status: string
+interface ExtractBase {
+  workspace?: { id: string; name: string | null }
   document: {
     id: string
     filename: string
     pages?: number
-    size_bytes?: number
-    mime_type?: string
-    type_detected?: string
-    language_detected?: string
+    size_bytes?: number | null
+    mime_type?: string | null
+    type_detected?: string | null
+    language_detected?: string | null
   }
+}
+
+/** Narrow on status before reading fields. A processing response is already accepted. @public */
+export type ExtractResult = CompletedExtraction | ProcessingExtraction
+
+/** @public */
+export interface ProcessingExtraction extends ExtractBase {
+  status: "processing"
+  request_id: string
+  poll_url: string
+  estimated_seconds?: number
+  links?: { document?: string; extractions?: string; dashboard?: string }
+}
+
+/** @public */
+export interface CompletedExtraction extends ExtractBase {
+  status: "complete"
+  extraction_id: string
+  request_id?: string
+  provenance?: Record<
+    string,
+    {
+      source_text?: string | null
+      section?: string | null
+      page?: number | null
+    }
+  >
   /** The structured extracted data. Shape depends on the schema. */
   data: Record<string, unknown>
   schema?: {
     source?: string
     id?: string | null
-    definition?: Record<string, unknown>
+    definition?: Record<string, unknown> | null
     save_url?: string
   }
   confidence?: {
@@ -120,7 +140,7 @@ export interface ExtractResult {
     dashboard?: string
   }
   /** Present when `include_markdown: true` was set. */
-  markdown?: string
+  markdown?: string | null
 }
 
 /**
@@ -140,6 +160,9 @@ export async function performExtract(
     method: "POST",
     path: "/v1/extract",
     body: formData,
+    ...(params.idempotency_key !== undefined
+      ? { headers: { "Idempotency-Key": params.idempotency_key } }
+      : {}),
   })
   return result.data
 }
@@ -219,6 +242,7 @@ async function buildExtractFormData(params: ExtractParams): Promise<FormData> {
   }
 
   if (params.instructions !== undefined) fd.append("instructions", params.instructions)
+  if (params.include_provenance) fd.append("include_provenance", "true")
   if (params.include_markdown) fd.append("include_markdown", "true")
   if (params.options !== undefined) fd.append("options", JSON.stringify(params.options))
 

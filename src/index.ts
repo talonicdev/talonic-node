@@ -39,6 +39,8 @@ export type {
   ExtractOptions,
   ExtractParams,
   ExtractResult,
+  CompletedExtraction,
+  ProcessingExtraction,
   SchemaDefinition,
 } from "./resources/extract.js"
 

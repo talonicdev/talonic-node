@@ -113,6 +113,56 @@ describe("Talonic.extract", () => {
     expect(sent["required"]).toBeUndefined()
   })
 
+  it.each([
+    { file: Buffer.from("invoice"), filename: "invoice.pdf" },
+    { file_path: "package.json" },
+    { file_url: "https://example.org/invoice.pdf" },
+    { document_id: "doc_1" },
+  ])("requests evidence for %o and preserves nullable evidence", async (source) => {
+    const provenance = { total: { source_text: "Total 12", page: null, section: null } }
+    const { talonic, fetchFn } = makeClient({
+      status: "complete",
+      document: { id: "doc_1", filename: "invoice.pdf" },
+      extraction_id: "doc_1",
+      data: { total: 12 },
+      provenance,
+    })
+    const result = await talonic.extract({
+      ...source,
+      include_provenance: true,
+      idempotency_key: "retry-1",
+    })
+    const init = lastCall(fetchFn)[1]
+    expect((init.body as FormData).getAll("include_provenance")).toEqual(["true"])
+    expect(new Headers(init.headers).get("idempotency-key")).toBe("retry-1")
+    if (result.status !== "complete") throw new Error("expected completion")
+    expect(result.provenance).toEqual(provenance)
+  })
+
+  it.each([undefined, false])(
+    "accepts 202 without resubmitting and omits provenance for %s",
+    async (flag) => {
+      const pending = {
+        status: "processing",
+        request_id: "req_1",
+        document: { id: "d", filename: "a.pdf", size_bytes: null },
+        poll_url: "/v1/documents/d",
+      }
+      client.fetchFn.mockResolvedValueOnce(
+        new Response(JSON.stringify(pending), {
+          status: 202,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      const result = await client.talonic.extract({ document_id: "d", include_provenance: flag })
+      expect(result).toMatchObject(pending)
+      expect(client.fetchFn).toHaveBeenCalledTimes(1)
+      const init = lastCall(client.fetchFn)[1]
+      expect((init.body as FormData).has("include_provenance")).toBe(false)
+      expect(new Headers(init.headers).has("idempotency-key")).toBe(false)
+    },
+  )
+
   it("forwards instructions, options, and include_markdown", async () => {
     await client.talonic.extract({
       document_id: "doc_abc",
@@ -259,6 +309,14 @@ describe("talonic.extractions", () => {
     const result = await talonic.extractions.get("ext_1")
     expect(lastCall(fetchFn)[0]).toContain("/v1/extractions/ext_1")
     expect(result.id).toBe("ext_1")
+  })
+
+  it("opts in to evidence when reading an accepted extraction", async () => {
+    const provenance = { total: { source_text: "Total 12", page: 1, section: null } }
+    const { talonic, fetchFn } = makeClient({ id: "ext_1", provenance })
+    const result = await talonic.extractions.get("ext_1", { include_provenance: true })
+    expect(lastCall(fetchFn)[0]).toContain("/v1/extractions/ext_1?include_provenance=true")
+    expect(result.provenance).toEqual(provenance)
   })
 
   it("getData (default json) -> GET /v1/extractions/:id/data", async () => {

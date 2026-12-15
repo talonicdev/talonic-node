@@ -40,14 +40,18 @@ export const sections: RawSection[] = [
   },
 })
 
-console.log(result.data)
-// { vendor_name: 'Acme Corp', total_amount: 1234.56, ... }
-console.log(result.extraction_id) // 'ext_abc123'
-console.log(result.confidence)    // { overall: 0.95, fields: { vendor_name: 0.99, ... } }`,
+if (result.status === 'processing') {
+  console.log(result.poll_url)
+} else {
+  console.log(result.data)
+  // { vendor_name: 'Acme Corp', total_amount: 1234.56, ... }
+  console.log(result.extraction_id) // 'ext_abc123'
+  console.log(result.confidence)
+}`,
       },
       {
         type: "paragraph",
-        text: "The method signature is `extract(params: ExtractParams): Promise<WithRateLimit<ExtractResult>>`. The `ExtractParams` interface accepts exactly one file source: `file` (in-memory Blob, Buffer, or Uint8Array), `file_path` (local path read with `fs/promises`), `file_url` (remote URL fetched server-side), or `document_id` (re-extract an existing document). Provide at most one schema source: `schema` (inline object or JSON string) or `schema_id` (UUID of a saved schema). Omit both for auto-discovery, though this is not recommended in production as it may return 500 on some deployments.",
+        text: "The method signature is `extract(params: ExtractParams): Promise<WithRateLimit<ExtractResult>>`. The `ExtractParams` interface accepts exactly one file source: `file` (in-memory Blob, Buffer, or Uint8Array), `file_path` (local path read with `fs/promises`), `file_url` (remote URL fetched server-side), or `document_id` (re-extract an existing document). Provide at most one schema source: `schema` (inline object or JSON string) or `schema_id` (UUID of a saved schema). Omit both for auto-discovery. If status is processing, poll documents.get(result.document.id) until completed, then read the extraction. Do not upload again.",
       },
       {
         type: "paragraph",
@@ -69,13 +73,15 @@ console.log(result.confidence)    // { overall: 0.95, fields: { vendor_name: 0.9
   },
 })
 
-console.log(result.markdown)           // raw OCR text (because include_markdown: true)
-console.log(result.document.pages)     // 5
-console.log(result.processing?.duration_ms) // 2340`,
+if (result.status === 'complete') {
+  console.log(result.markdown)
+  console.log(result.document.pages)
+  console.log(result.processing?.duration_ms)
+}`,
       },
       {
         type: "paragraph",
-        text: "Additional parameters fine-tune extraction behavior. The `instructions` field accepts natural-language guidance forwarded to the extraction engine. Set `include_markdown: true` to receive the raw OCR-converted markdown alongside structured data. The `options` object supports `page_range` (e.g. `'1-5'` or `'1,3,7-10'` for PDFs), `language_hint` (ISO 639-1 code), `strict` mode (omit fields not in the schema), and `include_raw_text`. The `content_type` parameter lets you override MIME type inference when the file extension is misleading.",
+        text: "Additional parameters fine-tune extraction behavior. The `instructions` field accepts natural-language guidance forwarded to the extraction engine. Set `include_provenance: true` to request field evidence. Page, section and source text may be null. Set `include_markdown: true` to receive the raw OCR-converted markdown alongside structured data. The `options` object supports `page_range` (e.g. `'1-5'` or `'1,3,7-10'` for PDFs), `language_hint` (ISO 639-1 code), `strict` mode (omit fields not in the schema), and `include_raw_text`. The `content_type` parameter lets you override MIME type inference when the file extension is misleading.",
       },
       {
         type: "paragraph",
@@ -111,7 +117,7 @@ console.log(result.document.language_detected) // 'en'`,
       },
       {
         type: "paragraph",
-        text: "The `ExtractResult` response is a rich object. The `extraction_id` is a stable identifier you can use with `talonic.extractions.get()` or `talonic.extractions.getData()` to retrieve the result later. The `document` block includes `id`, `filename`, `pages`, `size_bytes`, `mime_type`, `type_detected`, and `language_detected`. The `confidence` block provides `overall` and per-field scores between 0 and 1. The `schema` block shows the source (`'inline'` or `'saved'`), the resolved definition, and a `save_url` for persisting inline schemas. The `links` block provides URLs for the extraction, document, and dashboard views.",
+        text: "Check `result.status === 'complete'` before reading the fields. The `extraction_id` is a stable identifier you can use with `talonic.extractions.get()` or `talonic.extractions.getData()` to retrieve the result later. The `document` block includes `id`, `filename`, `pages`, `size_bytes`, `mime_type`, `type_detected`, and `language_detected`. The `confidence` block provides `overall` and per-field scores between 0 and 1. The `schema` block shows the source (`'inline'` or `'saved'`), the resolved definition, and a `save_url` for persisting inline schemas. The `links` block provides URLs for the extraction, document, and dashboard views.",
       },
       {
         type: "paragraph",
