@@ -312,7 +312,14 @@ describe("talonic.extractions", () => {
   })
 
   it("opts in to evidence when reading an accepted extraction", async () => {
-    const provenance = { total: { source_text: "Total 12", page: 1, section: null } }
+    const provenance = {
+      total: { source_text: "Total 12", page: 1, section: null },
+      amount: [
+        { source_text: "6", page: 1, section: null },
+        null,
+        { source_text: "6", page: 2, section: null },
+      ],
+    }
     const { talonic, fetchFn } = makeClient({ id: "ext_1", provenance })
     const result = await talonic.extractions.get("ext_1", { include_provenance: true })
     expect(lastCall(fetchFn)[0]).toContain("/v1/extractions/ext_1?include_provenance=true")

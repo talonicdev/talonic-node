@@ -40,6 +40,7 @@ export type {
   ExtractParams,
   ExtractResult,
   CompletedExtraction,
+  FieldEvidence,
   ProcessingExtraction,
   SchemaDefinition,
 } from "./resources/extract.js"

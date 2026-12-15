@@ -79,7 +79,15 @@ export interface ExtractParams {
   options?: ExtractOptions
 }
 
+/** Source details for one field value. @public */
+export interface FieldEvidence {
+  source_text?: string | null
+  section?: string | null
+  page?: number | null
+}
+
 interface ExtractBase {
+  cached?: boolean
   workspace?: { id: string; name: string | null }
   document: {
     id: string
@@ -109,14 +117,7 @@ export interface CompletedExtraction extends ExtractBase {
   status: "complete"
   extraction_id: string
   request_id?: string
-  provenance?: Record<
-    string,
-    {
-      source_text?: string | null
-      section?: string | null
-      page?: number | null
-    }
-  >
+  provenance?: Record<string, FieldEvidence>
   /** The structured extracted data. Shape depends on the schema. */
   data: Record<string, unknown>
   schema?: {
