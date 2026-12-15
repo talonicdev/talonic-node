@@ -152,7 +152,9 @@ export class TalonicRateLimitError extends TalonicError {
  * @public
  */
 export class TalonicServerError extends TalonicError {
+  readonly retryAfterSeconds?: number
   constructor(init: {
+    retryAfterSeconds?: number
     code: string
     message: string
     status: number
@@ -161,6 +163,7 @@ export class TalonicServerError extends TalonicError {
   }) {
     super(init)
     this.name = "TalonicServerError"
+    this.retryAfterSeconds = init.retryAfterSeconds
   }
 }
 
@@ -251,16 +254,25 @@ export function errorFromResponse(input: {
     })
   }
   const busy = "idempotency_request_in_progress"
-  if (status === 409 && (details?.error === busy || parsed?.code === busy)) {
+  const down = "idempotency_unavailable"
+  const wireCode = parsed?.code ?? details?.error
+  if ((status === 409 && wireCode === busy) || (status === 503 && wireCode === down)) {
     const seconds = Number(input.retryAfter ?? details?.retry_after_seconds)
     const delay = Number.isFinite(seconds) && seconds > 0 ? seconds : 2
-    return new TalonicValidationError({
-      code: busy,
+    const ErrorType = status === 503 ? TalonicServerError : TalonicValidationError
+    return new ErrorType({
+      code: wireCode,
       status,
-      requestId: parsed?.requestId,
+      requestId:
+        parsed?.requestId ??
+        (typeof details?.request_id === "string" ? details.request_id : undefined),
       message:
         parsed?.message ??
-        (typeof details?.message === "string" ? details.message : "Extraction in progress"),
+        (typeof details?.message === "string"
+          ? details.message
+          : status === 503
+            ? "Idempotency check unavailable"
+            : "Extraction in progress"),
       retryable: !!input.keyedExtract && parsed?.retryable !== false && delay <= 60,
       retryAfterSeconds: delay,
     })

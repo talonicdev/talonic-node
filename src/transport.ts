@@ -4,6 +4,7 @@ import {
   TalonicRateLimitError,
   TalonicTimeoutError,
   TalonicValidationError,
+  TalonicServerError,
   errorFromResponse,
 } from "./errors.js"
 import type { CostInfo, RateLimitInfo, RequestOptions, TalonicConfig } from "./types.js"
@@ -324,7 +325,10 @@ function parseIntHeader(value: string | null, fallback: number): number {
 }
 
 function computeBackoffMs(attempt: number, error: TalonicError): number {
-  if (error instanceof TalonicValidationError && error.retryAfterSeconds)
+  if (
+    (error instanceof TalonicValidationError || error instanceof TalonicServerError) &&
+    error.retryAfterSeconds
+  )
     return error.retryAfterSeconds * 1000
   // For rate-limit errors, respect the server-provided reset timestamp.
   if (error instanceof TalonicRateLimitError) {
