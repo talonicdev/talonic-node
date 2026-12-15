@@ -1,3 +1,4 @@
+import type { FieldEvidence } from "./extract.js"
 import { TalonicError } from "../errors.js"
 import type { Transport } from "../transport.js"
 import type { WithRateLimit } from "../types.js"
@@ -13,6 +14,8 @@ import type { Pagination } from "./pagination.js"
  * @public
  */
 export interface Extraction {
+  /** Repeated fields preserve row order, including empty slots. */
+  provenance?: Record<string, FieldEvidence | (FieldEvidence | null)[]>
   id: string
   document_id: string
   document_filename?: string
@@ -185,10 +188,14 @@ export class Extractions {
   }
 
   /** Get the full extraction result including data, confidence, and metadata. */
-  async get(id: string): Promise<WithRateLimit<Extraction>> {
+  async get(
+    id: string,
+    options?: { include_provenance?: boolean },
+  ): Promise<WithRateLimit<Extraction>> {
     const result = await this.#transport.request<Extraction>({
       method: "GET",
       path: `/v1/extractions/${encodeURIComponent(id)}`,
+      ...(options?.include_provenance ? { query: { include_provenance: true } } : {}),
     })
     return result.data
   }
