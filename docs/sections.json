@@ -532,11 +532,11 @@
         "type": "code",
         "language": "typescript",
         "title": "Extract with inline schema",
-        "code": "const result = await talonic.extract({\n  file_path: './invoice.pdf',\n  schema: {\n    type: 'object',\n    properties: {\n      vendor_name: { type: 'string' },\n      invoice_number: { type: 'string' },\n      total_amount: { type: 'number' },\n      line_items: {\n        type: 'array',\n        items: {\n          type: 'object',\n          properties: {\n            description: { type: 'string' },\n            quantity: { type: 'number' },\n            unit_price: { type: 'number' },\n          },\n        },\n      },\n    },\n  },\n})\n\nconsole.log(result.data)\n// { vendor_name: 'Acme Corp', total_amount: 1234.56, ... }\nconsole.log(result.extraction_id) // 'ext_abc123'\nconsole.log(result.confidence)    // { overall: 0.95, fields: { vendor_name: 0.99, ... } }"
+        "code": "const result = await talonic.extract({\n  file_path: './invoice.pdf',\n  schema: {\n    type: 'object',\n    properties: {\n      vendor_name: { type: 'string' },\n      invoice_number: { type: 'string' },\n      total_amount: { type: 'number' },\n      line_items: {\n        type: 'array',\n        items: {\n          type: 'object',\n          properties: {\n            description: { type: 'string' },\n            quantity: { type: 'number' },\n            unit_price: { type: 'number' },\n          },\n        },\n      },\n    },\n  },\n})\n\nif (result.status === 'processing') {\n  console.log(result.poll_url)\n} else {\n  console.log(result.data)\n  // { vendor_name: 'Acme Corp', total_amount: 1234.56, ... }\n  console.log(result.extraction_id) // 'ext_abc123'\n  console.log(result.confidence)\n}"
       },
       {
         "type": "paragraph",
-        "text": "The method signature is `extract(params: ExtractParams): Promise<WithRateLimit<ExtractResult>>`. The `ExtractParams` interface accepts exactly one file source: `file` (in-memory Blob, Buffer, or Uint8Array), `file_path` (local path read with `fs/promises`), `file_url` (remote URL fetched server-side), or `document_id` (re-extract an existing document). Provide at most one schema source: `schema` (inline object or JSON string) or `schema_id` (UUID of a saved schema). Omit both for auto-discovery, though this is not recommended in production as it may return 500 on some deployments."
+        "text": "The method signature is `extract(params: ExtractParams): Promise<WithRateLimit<ExtractResult>>`. The `ExtractParams` interface accepts exactly one file source: `file` (in-memory Blob, Buffer, or Uint8Array), `file_path` (local path read with `fs/promises`), `file_url` (remote URL fetched server-side), or `document_id` (re-extract an existing document). Provide at most one schema source: `schema` (inline object or JSON string) or `schema_id` (UUID of a saved schema). Omit both for auto-discovery. If status is processing, poll documents.get(result.document.id) until completed, then read the extraction. Do not upload again."
       },
       {
         "type": "paragraph",
@@ -546,11 +546,11 @@
         "type": "code",
         "language": "typescript",
         "title": "Extract from a URL with options",
-        "code": "const result = await talonic.extract({\n  file_url: 'https://example.com/contracts/nda-2025.pdf',\n  schema_id: 'sch_def456',\n  instructions: 'Focus on termination and non-compete clauses',\n  include_markdown: true,\n  options: {\n    page_range: '1-5',\n    language_hint: 'en',\n    strict: true,\n  },\n})\n\nconsole.log(result.markdown)           // raw OCR text (because include_markdown: true)\nconsole.log(result.document.pages)     // 5\nconsole.log(result.processing?.duration_ms) // 2340"
+        "code": "const result = await talonic.extract({\n  file_url: 'https://example.com/contracts/nda-2025.pdf',\n  schema_id: 'sch_def456',\n  instructions: 'Focus on termination and non-compete clauses',\n  include_markdown: true,\n  options: {\n    page_range: '1-5',\n    language_hint: 'en',\n    strict: true,\n  },\n})\n\nif (result.status === 'complete') {\n  console.log(result.markdown)\n  console.log(result.document.pages)\n  console.log(result.processing?.duration_ms)\n}"
       },
       {
         "type": "paragraph",
-        "text": "Additional parameters fine-tune extraction behavior. The `instructions` field accepts natural-language guidance forwarded to the extraction engine. Set `include_markdown: true` to receive the raw OCR-converted markdown alongside structured data. The `options` object supports `page_range` (e.g. `'1-5'` or `'1,3,7-10'` for PDFs), `language_hint` (ISO 639-1 code), `strict` mode (omit fields not in the schema), and `include_raw_text`. The `content_type` parameter lets you override MIME type inference when the file extension is misleading."
+        "text": "Additional parameters fine-tune extraction behavior. The `instructions` field accepts natural-language guidance forwarded to the extraction engine. Set `include_provenance: true` to request field evidence. Page, section and source text may be null. Set `include_markdown: true` to receive the raw OCR-converted markdown alongside structured data. The `options` object supports `page_range` (e.g. `'1-5'` or `'1,3,7-10'` for PDFs), `language_hint` (ISO 639-1 code), `strict` mode (omit fields not in the schema), and `include_raw_text`. The `content_type` parameter lets you override MIME type inference when the file extension is misleading."
       },
       {
         "type": "paragraph",
@@ -564,7 +564,7 @@
       },
       {
         "type": "paragraph",
-        "text": "The `ExtractResult` response is a rich object. The `extraction_id` is a stable identifier you can use with `talonic.extractions.get()` or `talonic.extractions.getData()` to retrieve the result later. The `document` block includes `id`, `filename`, `pages`, `size_bytes`, `mime_type`, `type_detected`, and `language_detected`. The `confidence` block provides `overall` and per-field scores between 0 and 1. The `schema` block shows the source (`'inline'` or `'saved'`), the resolved definition, and a `save_url` for persisting inline schemas. The `links` block provides URLs for the extraction, document, and dashboard views."
+        "text": "Check `result.status === 'complete'` before reading the fields. The `extraction_id` is a stable identifier you can use with `talonic.extractions.get()` or `talonic.extractions.getData()` to retrieve the result later. The `document` block includes `id`, `filename`, `pages`, `size_bytes`, `mime_type`, `type_detected`, and `language_detected`. The `confidence` block provides `overall` and per-field scores between 0 and 1. The `schema` block shows the source (`'inline'` or `'saved'`), the resolved definition, and a `save_url` for persisting inline schemas. The `links` block provides URLs for the extraction, document, and dashboard views."
       },
       {
         "type": "paragraph",
