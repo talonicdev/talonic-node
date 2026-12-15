@@ -311,6 +311,25 @@ describe("talonic.extractions", () => {
     expect(result.id).toBe("ext_1")
   })
 
+  it("reads a particular request alongside its evidence", async () => {
+    const { talonic, fetchFn } = makeClient({
+      id: "ext_1",
+      request_id: "req_a",
+      schema: { source: "inline" },
+      confidence: { overall: 0.9, fields: { x: 0.9 }, basis: { x: "captured" } },
+    })
+    const answer = await talonic.extractions.get("ext_1", {
+      request_id: "req_a",
+      include_provenance: true,
+    })
+    expect(lastCall(fetchFn)[0]).toContain("?include_provenance=true&request_id=req_a")
+    expect(answer.confidence?.basis?.x).toBe("captured")
+    expect(answer.schema?.source).toBe("inline")
+    await expect(talonic.extractions.get("ext_1", { request_id: " " })).rejects.toMatchObject({
+      code: "invalid_request_id",
+    })
+  })
+
   it("opts in to evidence when reading an accepted extraction", async () => {
     const provenance = {
       total: { source_text: "Total 12", page: 1, section: null },

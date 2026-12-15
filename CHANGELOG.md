@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Read a stored extraction with `extractions.get(id, { request_id })`. Results expose confidence basis, schema and result links.
+- A keyed extraction waits for the server delay on `idempotency_request_in_progress` within the configured retry budget.
+
 ## [0.1.25] - 2026-12-01
 
 ### Fixed

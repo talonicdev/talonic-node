@@ -235,7 +235,7 @@ try {
       },
       {
         type: "paragraph",
-        text: "Non-retryable errors are never retried regardless of `maxRetries`. Authentication errors (401, 403), validation errors (400, 409, 413, 422), and not-found errors (404) are thrown immediately on the first attempt. The API can also mark specific errors as non-retryable by setting `retryable: false` in the error response body, which the SDK respects even for status codes that would normally be retried.",
+        text: "Non-retryable errors are never retried regardless of `maxRetries`. Authentication errors (401, 403), validation errors (400, ordinary 409 conflicts, 413, 422), and not-found errors (404) are thrown immediately on the first attempt. A keyed extraction that returns 409 with idempotency_request_in_progress is retried with the same key after the server delay, within maxRetries. The API can also mark specific errors as non-retryable by setting `retryable: false` in the error response body, which the SDK respects even for status codes that would normally be retried.",
       },
       {
         type: "code",

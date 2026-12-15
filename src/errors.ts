@@ -100,7 +100,9 @@ export class TalonicNotFoundError extends TalonicError {
  * @public
  */
 export class TalonicValidationError extends TalonicError {
+  readonly retryAfterSeconds?: number
   constructor(init: {
+    retryAfterSeconds?: number
     code: string
     message: string
     status: number
@@ -109,6 +111,7 @@ export class TalonicValidationError extends TalonicError {
   }) {
     super(init)
     this.name = "TalonicValidationError"
+    this.retryAfterSeconds = init.retryAfterSeconds
   }
 }
 
@@ -220,10 +223,32 @@ export class TalonicTimeoutError extends TalonicError {
 export function errorFromResponse(input: {
   status: number
   body: unknown
+  keyedExtract?: boolean
+  retryAfter?: string | null
   rateLimit?: RateLimitInfo | null
 }): TalonicError {
   const { status, body, rateLimit } = input
   const parsed = parseApiError(body)
+  const details = body as {
+    error?: unknown
+    message?: unknown
+    retry_after_seconds?: unknown
+  } | null
+  const busy = "idempotency_request_in_progress"
+  if (status === 409 && (details?.error === busy || parsed?.code === busy)) {
+    const seconds = Number(input.retryAfter ?? details?.retry_after_seconds)
+    const delay = Number.isFinite(seconds) && seconds > 0 ? seconds : 2
+    return new TalonicValidationError({
+      code: busy,
+      status,
+      requestId: parsed?.requestId,
+      message:
+        parsed?.message ??
+        (typeof details?.message === "string" ? details.message : "Extraction in progress"),
+      retryable: !!input.keyedExtract && parsed?.retryable !== false && delay <= 60,
+      retryAfterSeconds: delay,
+    })
+  }
   const code = parsed?.code ?? defaultCodeForStatus(status)
   const message = parsed?.message ?? `HTTP ${status}`
   const requestId = parsed?.requestId

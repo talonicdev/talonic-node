@@ -333,6 +333,44 @@ describe("Transport: retry behavior", () => {
     vi.restoreAllMocks()
   })
 
+  it("waits for Retry-After before repeating the same keyed extraction", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: "idempotency_request_in_progress", message: "busy", retry_after_seconds: 2 },
+          { status: 409, headers: { "Retry-After": "3" } },
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse({ cached: true }))
+    const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 1 })
+    const pending = t.request({
+      method: "POST",
+      path: "/v1/extract",
+      headers: { "Idempotency-Key": "same" },
+    })
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await pending).data).toMatchObject({ cached: true })
+    expect(fetchFn.mock.calls[1][1].headers).toEqual(fetchFn.mock.calls[0][1].headers)
+  })
+
+  it.each(["conflict", "idempotency_request_in_progress"])(
+    "does not retry unkeyed %s",
+    async (error) => {
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ error, message: "busy" }, { status: 409 }))
+      const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 1 })
+      await expect(t.request({ method: "POST", path: "/v1/extract" })).rejects.toMatchObject({
+        status: 409,
+        retryable: false,
+      })
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it("retries on 500 then succeeds", async () => {
     const fetchFn = vi
       .fn()
