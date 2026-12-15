@@ -333,6 +333,32 @@ describe("Transport: retry behavior", () => {
     vi.restoreAllMocks()
   })
 
+  it("keeps document and request ids without retrying an unavailable result", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(
+          {
+            error: "idempotent_result_unavailable",
+            document_id: "doc",
+            request_id: "req_a",
+            message: "Not stored",
+          },
+          { status: 409 },
+        ),
+      )
+    const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 2 })
+    await expect(
+      t.request({ method: "POST", path: "/v1/extract", headers: { "Idempotency-Key": "same" } }),
+    ).rejects.toMatchObject({
+      code: "idempotent_result_unavailable",
+      documentId: "doc",
+      requestId: "req_a",
+      retryable: false,
+    })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
   it("waits for Retry-After before repeating the same keyed extraction", async () => {
     const fetchFn = vi
       .fn()

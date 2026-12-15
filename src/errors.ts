@@ -101,7 +101,9 @@ export class TalonicNotFoundError extends TalonicError {
  */
 export class TalonicValidationError extends TalonicError {
   readonly retryAfterSeconds?: number
+  readonly documentId?: string
   constructor(init: {
+    documentId?: string
     retryAfterSeconds?: number
     code: string
     message: string
@@ -112,6 +114,7 @@ export class TalonicValidationError extends TalonicError {
     super(init)
     this.name = "TalonicValidationError"
     this.retryAfterSeconds = init.retryAfterSeconds
+    this.documentId = init.documentId
   }
 }
 
@@ -232,8 +235,21 @@ export function errorFromResponse(input: {
   const details = body as {
     error?: unknown
     message?: unknown
+    document_id?: unknown
+    request_id?: unknown
     retry_after_seconds?: unknown
   } | null
+  const unavailable = "idempotent_result_unavailable"
+  if (status === 409 && (details?.error === unavailable || parsed?.code === unavailable)) {
+    return new TalonicValidationError({
+      code: unavailable,
+      status,
+      retryable: false,
+      message: typeof details?.message === "string" ? details.message : "Stored result unavailable",
+      requestId: typeof details?.request_id === "string" ? details.request_id : parsed?.requestId,
+      documentId: typeof details?.document_id === "string" ? details.document_id : undefined,
+    })
+  }
   const busy = "idempotency_request_in_progress"
   if (status === 409 && (details?.error === busy || parsed?.code === busy)) {
     const seconds = Number(input.retryAfter ?? details?.retry_after_seconds)
