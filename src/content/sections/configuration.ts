@@ -168,11 +168,11 @@ const devClient = new Talonic({
     content: [
       {
         type: "paragraph",
-        text: "The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. Backoff is exponential with jitter, capped at 16s.",
+        text: "The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. The default backoff is exponential with jitter, capped at 16 seconds. Busy extraction requests follow the server delay described below.",
       },
       {
         type: "paragraph",
-        text: "The API may set `retryable: false` on a specific error; the SDK respects that and does not retry.",
+        text: "The SDK respects `retryable: false`. A `409 idempotent_result_unavailable` means the previous result cannot be recovered with that key. The SDK throws `TalonicValidationError` without retrying. Keep `requestId` for support. If you need a new extraction, pass the existing `documentId` as `document_id` with a new `idempotency_key`.",
       },
       {
         type: "paragraph",
@@ -200,8 +200,8 @@ try {
   await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })
 } catch (err) {
   if (err instanceof TalonicServerError) {
-    // Thrown only after all 3 retries exhausted
-    console.error(\`Server error after retries: \${err.code} (request \${err.requestId})\`)
+    // Inspect the server delay if the idempotency check was unavailable
+    console.error(err.code, err.requestId, err.retryAfterSeconds)
   }
   if (err instanceof TalonicRateLimitError) {
     // Thrown after retries exhausted; check when the rate limit resets
@@ -235,7 +235,7 @@ try {
       },
       {
         type: "paragraph",
-        text: "Non-retryable errors are never retried regardless of `maxRetries`. Authentication errors (401, 403), validation errors (400, ordinary 409 conflicts, 413, 422), and not-found errors (404) are thrown immediately on the first attempt. A keyed extraction that returns 409 with idempotency_request_in_progress is retried with the same key after the server delay, within maxRetries. The API can also mark specific errors as non-retryable by setting `retryable: false` in the error response body, which the SDK respects even for status codes that would normally be retried.",
+        text: "Pass `idempotency_key` to `talonic.extract()` to reuse the same key on retries. For `409 idempotency_request_in_progress` and `503 idempotency_unavailable`, the SDK waits for the server’s delay and retries within `maxRetries`. It defaults to two seconds when the delay is missing. Without a key, with a delay over 60 seconds, or when the server sets `retryable: false`, the SDK throws immediately. Check `retryAfterSeconds` on the error before trying again.",
       },
       {
         type: "code",
@@ -278,7 +278,7 @@ async function extractWithFallback(talonic: Talonic, params: Parameters<Talonic[
       {
         question: "Does the Talonic SDK retry failed requests?",
         answer:
-          "Yes. It retries on 429, 500, 502, 503, 504, network errors, and timeouts with exponential backoff and jitter, up to maxRetries attempts (default 3). Non-retryable errors like 401, 403, 400, and 404 are thrown immediately.",
+          "Yes. The SDK retries transient server and network errors, rate limits and timeouts up to maxRetries times (default 3). A keyed extraction can also retry a busy 409 response. Other conflicts, authentication failures and invalid input are returned immediately.",
       },
       {
         question: "What is the maximum backoff time between retries?",

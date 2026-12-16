@@ -117,7 +117,7 @@ console.log(result.document.language_detected) // 'en'`,
       },
       {
         type: "paragraph",
-        text: "Check `result.status === 'complete'` before reading the fields. The `extraction_id` is a stable identifier you can use with `talonic.extractions.get()` or `talonic.extractions.getData()` to retrieve the result later. The `document` block includes `id`, `filename`, `pages`, `size_bytes`, `mime_type`, `type_detected`, and `language_detected`. The `confidence` block provides `overall` and per-field scores between 0 and 1. The `schema` block shows the source (`'inline'` or `'saved'`), the resolved definition, and a `save_url` for persisting inline schemas. The `links` block provides URLs for the extraction, document, and dashboard views.",
+        text: "Check `result.status === 'complete'` before reading `data`. Save `extraction_id` and `request_id` together. When present, `links.result` points to the stored result for that schema request. The document can have several saved results. For each field in `confidence.fields`, check `confidence.basis` when available. A `captured` score comes from matching captured values. An `estimated` score is a placeholder. Verify those fields against the document.",
       },
       {
         type: "paragraph",
@@ -176,7 +176,7 @@ console.log(result.document.language_detected) // 'en'`,
     content: [
       {
         type: "paragraph",
-        text: "The **documents** resource lets you manage uploaded files in your workspace. Every call to **extract()** creates a document automatically, but you can also list, inspect, re-extract, filter, and delete documents independently.",
+        text: "The **documents** resource lets you manage uploaded files in your workspace. Pass an existing `document_id` to **extract()** to apply another schema without uploading the file again.",
       },
       {
         type: "code",
@@ -288,11 +288,11 @@ console.log(deleted.deleted) // true`,
     title: "Extractions",
     seoTitle: "Extractions Resource — Talonic Node SDK API Reference",
     description:
-      "Query extraction results with talonic.extractions: list runs, fetch structured data as JSON or CSV, and patch field values with audited human corrections.",
+      "Use talonic.extractions to read captured fields, retrieve a saved schema result by request ID, export JSON or CSV, and correct field values.",
     content: [
       {
         type: "paragraph",
-        text: "The **extractions** resource gives you access to the structured data produced by each extraction run. Every **extract()** call creates an extraction record that you can query, export, and correct after the fact.",
+        text: "Use `talonic.extractions.get(id)` for the document’s current captured fields. When available, `normalized_dates` gives calendar dates in YYYY-MM-DD format alongside the original values. Repeated dates follow row order with null for unresolved dates. The optional `schema_results` list identifies saved requests for that document.",
       },
       {
         type: "code",
@@ -309,12 +309,19 @@ for (const ext of extractions.data) {
   console.log(\`\${ext.id}: confidence \${ext.confidence_overall}, created \${ext.created_at}\`)
 }
 
-// Get full extraction with per-field confidence
-const extraction = await talonic.extractions.get('ext_xyz789')
-console.log(extraction.data)                    // { vendor_name: 'Acme', total: 1500, ... }
-console.log(extraction.confidence?.overall)     // 0.94
-console.log(extraction.confidence?.fields)      // { vendor_name: 0.99, total: 0.91, ... }
-console.log(extraction.metadata?.processing_time_ms) // 1820`,
+// Read current fields and discover saved schema requests.
+const current = await talonic.extractions.get('ext_xyz789')
+console.log(current.data, current.normalized_dates)
+
+// Read one saved result. Use your original request_id for a specific run.
+const requestId = current.schema_results?.[0]?.request_id
+if (requestId) {
+  const saved = await talonic.extractions.get(current.id, {
+    request_id: requestId,
+    include_provenance: true,
+  })
+  console.log(saved.data, saved.confidence?.basis, saved.provenance)
+}`,
       },
       {
         type: "paragraph",
@@ -322,7 +329,7 @@ console.log(extraction.metadata?.processing_time_ms) // 1820`,
       },
       {
         type: "paragraph",
-        text: "Use **getData()** to retrieve extraction results as JSON (default) or CSV. The JSON format returns typed objects matching your schema definition, while CSV is convenient for spreadsheet workflows or bulk data exports. The method uses TypeScript overloads: calling with `{ format: 'json' }` or no options returns `WithRateLimit<Record<string, unknown>>`, while `{ format: 'csv' }` returns a plain `string`.",
+        text: "Use `getData(id)` to export the current captured fields as JSON or `getData(id, { format: 'csv' })` for CSV. To retrieve a saved schema result with its original field names and scores, use `get(id, { request_id })`. Set `include_provenance: true` on that read to request available evidence.",
       },
       {
         type: "code",
@@ -364,7 +371,7 @@ console.log(corrected.cells_skipped)  // values left unchanged (reviewed or awai
       },
       {
         type: "callout",
-        text: "A single document can have multiple extractions if it was re-extracted with different schemas. Use **list({ document_id })** to see all extraction runs for a given document.",
+        text: "Keep the request ID when comparing two schemas on one document. Each saved result retains the field names, values and confidence scores returned for that request. Later corrections to the document do not change the saved result.",
       },
     ],
     related: [
@@ -385,7 +392,7 @@ console.log(corrected.cells_skipped)  // values left unchanged (reviewed or awai
       {
         question: "Can a document have multiple extractions?",
         answer:
-          "Yes. Re-extracting a document with a different schema creates a new extraction record. Use extractions.list({ document_id }) to retrieve all runs for one document.",
+          "Yes. Each document has one extraction ID and can have several saved schema results. Choose a request_id from schema_results or use the request_id returned by extract() to retrieve the exact result.",
       },
       {
         question: "What is the difference between get() and getData()?",
