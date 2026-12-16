@@ -564,7 +564,7 @@
       },
       {
         "type": "paragraph",
-        "text": "Check `result.status === 'complete'` before reading the fields. The `extraction_id` is a stable identifier you can use with `talonic.extractions.get()` or `talonic.extractions.getData()` to retrieve the result later. The `document` block includes `id`, `filename`, `pages`, `size_bytes`, `mime_type`, `type_detected`, and `language_detected`. The `confidence` block provides `overall` and per-field scores between 0 and 1. The `schema` block shows the source (`'inline'` or `'saved'`), the resolved definition, and a `save_url` for persisting inline schemas. The `links` block provides URLs for the extraction, document, and dashboard views."
+        "text": "Check `result.status === 'complete'` before reading `data`. Save `extraction_id` and `request_id` together. When present, `links.result` points to the stored result for that schema request. The document can have several saved results. For each field in `confidence.fields`, check `confidence.basis` when available. A `captured` score comes from matching captured values. An `estimated` score is a placeholder. Verify those fields against the document."
       },
       {
         "type": "paragraph",
@@ -632,7 +632,7 @@
     "content": [
       {
         "type": "paragraph",
-        "text": "The **documents** resource lets you manage uploaded files in your workspace. Every call to **extract()** creates a document automatically, but you can also list, inspect, re-extract, filter, and delete documents independently."
+        "text": "The **documents** resource lets you manage uploaded files in your workspace. Pass an existing `document_id` to **extract()** to apply another schema without uploading the file again."
       },
       {
         "type": "code",
@@ -718,17 +718,17 @@
     "parentSlug": "sdk-resources",
     "title": "Extractions",
     "seoTitle": "Extractions Resource — Talonic Node SDK API Reference",
-    "description": "Query extraction results with talonic.extractions: list runs, fetch structured data as JSON or CSV, and patch field values with audited human corrections.",
+    "description": "Use talonic.extractions to read captured fields, retrieve a saved schema result by request ID, export JSON or CSV, and correct field values.",
     "content": [
       {
         "type": "paragraph",
-        "text": "The **extractions** resource gives you access to the structured data produced by each extraction run. Every **extract()** call creates an extraction record that you can query, export, and correct after the fact."
+        "text": "Use `talonic.extractions.get(id)` for the document’s current captured fields. When available, `normalized_dates` gives calendar dates in YYYY-MM-DD format alongside the original values. Repeated dates follow row order with null for unresolved dates. The optional `schema_results` list identifies saved requests for that document."
       },
       {
         "type": "code",
         "language": "typescript",
         "title": "List and retrieve extractions",
-        "code": "// List extractions for a specific document\nconst extractions = await talonic.extractions.list({\n  document_id: 'doc_abc123',\n  status: 'complete',\n  limit: 10,\n})\n\nfor (const ext of extractions.data) {\n  console.log(`${ext.id}: confidence ${ext.confidence_overall}, created ${ext.created_at}`)\n}\n\n// Get full extraction with per-field confidence\nconst extraction = await talonic.extractions.get('ext_xyz789')\nconsole.log(extraction.data)                    // { vendor_name: 'Acme', total: 1500, ... }\nconsole.log(extraction.confidence?.overall)     // 0.94\nconsole.log(extraction.confidence?.fields)      // { vendor_name: 0.99, total: 0.91, ... }\nconsole.log(extraction.metadata?.processing_time_ms) // 1820"
+        "code": "// List extractions for a specific document\nconst extractions = await talonic.extractions.list({\n  document_id: 'doc_abc123',\n  status: 'complete',\n  limit: 10,\n})\n\nfor (const ext of extractions.data) {\n  console.log(`${ext.id}: confidence ${ext.confidence_overall}, created ${ext.created_at}`)\n}\n\n// Read current fields and discover saved schema requests.\nconst current = await talonic.extractions.get('ext_xyz789')\nconsole.log(current.data, current.normalized_dates)\n\n// Read one saved result. Use your original request_id for a specific run.\nconst requestId = current.schema_results?.[0]?.request_id\nif (requestId) {\n  const saved = await talonic.extractions.get(current.id, {\n    request_id: requestId,\n    include_provenance: true,\n  })\n  console.log(saved.data, saved.confidence?.basis, saved.provenance)\n}"
       },
       {
         "type": "paragraph",
@@ -736,7 +736,7 @@
       },
       {
         "type": "paragraph",
-        "text": "Use **getData()** to retrieve extraction results as JSON (default) or CSV. The JSON format returns typed objects matching your schema definition, while CSV is convenient for spreadsheet workflows or bulk data exports. The method uses TypeScript overloads: calling with `{ format: 'json' }` or no options returns `WithRateLimit<Record<string, unknown>>`, while `{ format: 'csv' }` returns a plain `string`."
+        "text": "Use `getData(id)` to export the current captured fields as JSON or `getData(id, { format: 'csv' })` for CSV. To retrieve a saved schema result with its original field names and scores, use `get(id, { request_id })`. Set `include_provenance: true` on that read to request available evidence."
       },
       {
         "type": "code",
@@ -760,7 +760,7 @@
       },
       {
         "type": "callout",
-        "text": "A single document can have multiple extractions if it was re-extracted with different schemas. Use **list({ document_id })** to see all extraction runs for a given document."
+        "text": "Keep the request ID when comparing two schemas on one document. Each saved result retains the field names, values and confidence scores returned for that request. Later corrections to the document do not change the saved result."
       }
     ],
     "related": [
@@ -784,7 +784,7 @@
       },
       {
         "question": "Can a document have multiple extractions?",
-        "answer": "Yes. Re-extracting a document with a different schema creates a new extraction record. Use extractions.list({ document_id }) to retrieve all runs for one document."
+        "answer": "Yes. Each document has one extraction ID and can have several saved schema results. Choose a request_id from schema_results or use the request_id returned by extract() to retrieve the exact result."
       },
       {
         "question": "What is the difference between get() and getData()?",
@@ -1175,11 +1175,11 @@
     "content": [
       {
         "type": "paragraph",
-        "text": "The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. Backoff is exponential with jitter, capped at 16s."
+        "text": "The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. The default backoff is exponential with jitter, capped at 16 seconds. Busy extraction requests follow the server delay described below."
       },
       {
         "type": "paragraph",
-        "text": "The API may set `retryable: false` on a specific error; the SDK respects that and does not retry."
+        "text": "The SDK respects `retryable: false`. A `409 idempotent_result_unavailable` means the previous result cannot be recovered with that key. The SDK throws `TalonicValidationError` without retrying. Keep `requestId` for support. If you need a new extraction, pass the existing `documentId` as `document_id` with a new `idempotency_key`."
       },
       {
         "type": "paragraph",
@@ -1189,7 +1189,7 @@
         "type": "code",
         "language": "typescript",
         "title": "Retry behavior in practice",
-        "code": "import { Talonic, TalonicServerError, TalonicRateLimitError } from '@talonic/node'\n\n// Default: 3 retries with exponential backoff\n// Attempt 0: immediate request\n// Attempt 1: wait ~1.0-1.25s, then retry\n// Attempt 2: wait ~2.0-2.25s, then retry\n// Attempt 3: wait ~4.0-4.25s, then retry\n// If all fail, throws the last error\n\nconst talonic = new Talonic({\n  apiKey: process.env.TALONIC_API_KEY!,\n  maxRetries: 3, // default\n})\n\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })\n} catch (err) {\n  if (err instanceof TalonicServerError) {\n    // Thrown only after all 3 retries exhausted\n    console.error(`Server error after retries: ${err.code} (request ${err.requestId})`)\n  }\n  if (err instanceof TalonicRateLimitError) {\n    // Thrown after retries exhausted; check when the rate limit resets\n    console.error(`Rate limited. Resets at: ${err.rateLimit.resetAt}`)\n  }\n}"
+        "code": "import { Talonic, TalonicServerError, TalonicRateLimitError } from '@talonic/node'\n\n// Default: 3 retries with exponential backoff\n// Attempt 0: immediate request\n// Attempt 1: wait ~1.0-1.25s, then retry\n// Attempt 2: wait ~2.0-2.25s, then retry\n// Attempt 3: wait ~4.0-4.25s, then retry\n// If all fail, throws the last error\n\nconst talonic = new Talonic({\n  apiKey: process.env.TALONIC_API_KEY!,\n  maxRetries: 3, // default\n})\n\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })\n} catch (err) {\n  if (err instanceof TalonicServerError) {\n    // Inspect the server delay if the idempotency check was unavailable\n    console.error(err.code, err.requestId, err.retryAfterSeconds)\n  }\n  if (err instanceof TalonicRateLimitError) {\n    // Thrown after retries exhausted; check when the rate limit resets\n    console.error(`Rate limited. Resets at: ${err.rateLimit.resetAt}`)\n  }\n}"
       },
       {
         "type": "paragraph",
@@ -1203,7 +1203,7 @@
       },
       {
         "type": "paragraph",
-        "text": "Non-retryable errors are never retried regardless of `maxRetries`. Authentication errors (401, 403), validation errors (400, 409, 413, 422), and not-found errors (404) are thrown immediately on the first attempt. The API can also mark specific errors as non-retryable by setting `retryable: false` in the error response body, which the SDK respects even for status codes that would normally be retried."
+        "text": "Pass `idempotency_key` to `talonic.extract()` to reuse the same key on retries. For `409 idempotency_request_in_progress` and `503 idempotency_unavailable`, the SDK waits for the server’s delay and retries within `maxRetries`. It defaults to two seconds when the delay is missing. Without a key, with a delay over 60 seconds, or when the server sets `retryable: false`, the SDK throws immediately. Check `retryAfterSeconds` on the error before trying again."
       },
       {
         "type": "code",
@@ -1233,7 +1233,7 @@
     "faq": [
       {
         "question": "Does the Talonic SDK retry failed requests?",
-        "answer": "Yes. It retries on 429, 500, 502, 503, 504, network errors, and timeouts with exponential backoff and jitter, up to maxRetries attempts (default 3). Non-retryable errors like 401, 403, 400, and 404 are thrown immediately."
+        "answer": "Yes. The SDK retries transient server and network errors, rate limits and timeouts up to maxRetries times (default 3). A keyed extraction can also retry a busy 409 response. Other conflicts, authentication failures and invalid input are returned immediately."
       },
       {
         "question": "What is the maximum backoff time between retries?",
