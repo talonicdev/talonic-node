@@ -1,4 +1,4 @@
-import type { FieldEvidence } from "./extract.js"
+import type { FieldEvidence, CompletedExtraction } from "./extract.js"
 import { TalonicError } from "../errors.js"
 import type { Transport } from "../transport.js"
 import type { WithRateLimit } from "../types.js"
@@ -17,17 +17,20 @@ export interface Extraction {
   /** Repeated fields preserve row order, including empty slots. */
   provenance?: Record<string, FieldEvidence | (FieldEvidence | null)[]>
   id: string
-  document_id: string
+  document_id?: string
+  request_id?: string
+  cached?: boolean
+  document?: CompletedExtraction["document"]
+  schema?: CompletedExtraction["schema"]
+  schema_results?: Array<{ request_id: string; created_at: string; link: string }>
+  normalized_dates?: Record<string, string | Array<string | null>>
   document_filename?: string
   schema_id?: string
   status: string
   /** Compact list responses include a flat `confidence_overall` number. */
   confidence_overall?: number
   /** Full extraction responses include the per-field confidence shape. */
-  confidence?: {
-    overall: number
-    fields: Record<string, number>
-  }
+  confidence?: CompletedExtraction["confidence"]
   data?: Record<string, unknown>
   metadata?: {
     pages?: number
@@ -35,7 +38,7 @@ export interface Extraction {
     document_type?: string
     processing_time_ms?: number
   }
-  created_at: string
+  created_at: string | null
   links?: Record<string, string>
 }
 
@@ -190,12 +193,23 @@ export class Extractions {
   /** Get the full extraction result including data, confidence, and metadata. */
   async get(
     id: string,
-    options?: { include_provenance?: boolean },
+    options?: { include_provenance?: boolean; request_id?: string },
   ): Promise<WithRateLimit<Extraction>> {
+    if (options?.request_id !== undefined && !options.request_id.trim()) {
+      throw new TalonicError({
+        code: "invalid_request_id",
+        message: "request_id must not be blank",
+        status: 0,
+        retryable: false,
+      })
+    }
     const result = await this.#transport.request<Extraction>({
       method: "GET",
       path: `/v1/extractions/${encodeURIComponent(id)}`,
-      ...(options?.include_provenance ? { query: { include_provenance: true } } : {}),
+      query: {
+        include_provenance: options?.include_provenance || undefined,
+        request_id: options?.request_id,
+      },
     })
     return result.data
   }

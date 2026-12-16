@@ -124,6 +124,8 @@ const talonic = new Talonic({
 })
 ```
 
+For a keyed extraction, the SDK also waits for the server delay on a 409 with code `idempotency_request_in_progress` and reuses the same key within the retry budget. Read a particular stored schema result with `talonic.extractions.get(id, { request_id, include_provenance: true })`.
+
 The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. Backoff is exponential with jitter, capped at 16s. The API may set `retryable: false` on a specific error; the SDK respects that and does not retry.
 
 ## Rate limits

@@ -129,6 +129,7 @@ export interface CompletedExtraction extends ExtractBase {
   confidence?: {
     overall: number
     fields: Record<string, number>
+    basis?: Record<string, "captured" | "estimated">
   }
   processing?: {
     duration_ms?: number
@@ -137,6 +138,7 @@ export interface CompletedExtraction extends ExtractBase {
   }
   links?: {
     self?: string
+    result?: string
     document?: string
     dashboard?: string
   }

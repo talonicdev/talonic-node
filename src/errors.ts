@@ -100,7 +100,11 @@ export class TalonicNotFoundError extends TalonicError {
  * @public
  */
 export class TalonicValidationError extends TalonicError {
+  readonly retryAfterSeconds?: number
+  readonly documentId?: string
   constructor(init: {
+    documentId?: string
+    retryAfterSeconds?: number
     code: string
     message: string
     status: number
@@ -109,6 +113,8 @@ export class TalonicValidationError extends TalonicError {
   }) {
     super(init)
     this.name = "TalonicValidationError"
+    this.retryAfterSeconds = init.retryAfterSeconds
+    this.documentId = init.documentId
   }
 }
 
@@ -146,7 +152,9 @@ export class TalonicRateLimitError extends TalonicError {
  * @public
  */
 export class TalonicServerError extends TalonicError {
+  readonly retryAfterSeconds?: number
   constructor(init: {
+    retryAfterSeconds?: number
     code: string
     message: string
     status: number
@@ -155,6 +163,7 @@ export class TalonicServerError extends TalonicError {
   }) {
     super(init)
     this.name = "TalonicServerError"
+    this.retryAfterSeconds = init.retryAfterSeconds
   }
 }
 
@@ -220,10 +229,54 @@ export class TalonicTimeoutError extends TalonicError {
 export function errorFromResponse(input: {
   status: number
   body: unknown
+  keyedExtract?: boolean
+  retryAfter?: string | null
   rateLimit?: RateLimitInfo | null
 }): TalonicError {
   const { status, body, rateLimit } = input
   const parsed = parseApiError(body)
+  const details = body as {
+    error?: unknown
+    message?: unknown
+    document_id?: unknown
+    request_id?: unknown
+    retry_after_seconds?: unknown
+  } | null
+  const unavailable = "idempotent_result_unavailable"
+  if (status === 409 && (details?.error === unavailable || parsed?.code === unavailable)) {
+    return new TalonicValidationError({
+      code: unavailable,
+      status,
+      retryable: false,
+      message: typeof details?.message === "string" ? details.message : "Stored result unavailable",
+      requestId: typeof details?.request_id === "string" ? details.request_id : parsed?.requestId,
+      documentId: typeof details?.document_id === "string" ? details.document_id : undefined,
+    })
+  }
+  const busy = "idempotency_request_in_progress"
+  const down = "idempotency_unavailable"
+  const wireCode = parsed?.code ?? details?.error
+  if ((status === 409 && wireCode === busy) || (status === 503 && wireCode === down)) {
+    const seconds = Number(input.retryAfter ?? details?.retry_after_seconds)
+    const delay = Number.isFinite(seconds) && seconds > 0 ? seconds : 2
+    const ErrorType = status === 503 ? TalonicServerError : TalonicValidationError
+    return new ErrorType({
+      code: wireCode,
+      status,
+      requestId:
+        parsed?.requestId ??
+        (typeof details?.request_id === "string" ? details.request_id : undefined),
+      message:
+        parsed?.message ??
+        (typeof details?.message === "string"
+          ? details.message
+          : status === 503
+            ? "Idempotency check unavailable"
+            : "Extraction in progress"),
+      retryable: !!input.keyedExtract && parsed?.retryable !== false && delay <= 60,
+      retryAfterSeconds: delay,
+    })
+  }
   const code = parsed?.code ?? defaultCodeForStatus(status)
   const message = parsed?.message ?? `HTTP ${status}`
   const requestId = parsed?.requestId

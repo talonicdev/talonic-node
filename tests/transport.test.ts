@@ -333,6 +333,98 @@ describe("Transport: retry behavior", () => {
     vi.restoreAllMocks()
   })
 
+  it("keeps document and request ids without retrying an unavailable result", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          error: "idempotent_result_unavailable",
+          document_id: "doc",
+          request_id: "req_a",
+          message: "Not stored",
+        },
+        { status: 409 },
+      ),
+    )
+    const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 2 })
+    await expect(
+      t.request({ method: "POST", path: "/v1/extract", headers: { "Idempotency-Key": "same" } }),
+    ).rejects.toMatchObject({
+      code: "idempotent_result_unavailable",
+      documentId: "doc",
+      requestId: "req_a",
+      retryable: false,
+    })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it("waits on the keyed 503 and exposes the server delay on exhaustion", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockImplementation(async () =>
+        jsonResponse(
+          { error: "idempotency_unavailable", message: "Try again", retry_after_seconds: 2 },
+          { status: 503, headers: { "Retry-After": "3" } },
+        ),
+      )
+    const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 1 })
+    const request = t.request({
+      method: "POST",
+      path: "/v1/extract",
+      headers: { "Idempotency-Key": "unchanged" },
+    })
+    const failure = expect(request).rejects.toMatchObject({
+      name: "TalonicServerError",
+      code: "idempotency_unavailable",
+      retryAfterSeconds: 3,
+      retryable: true,
+    })
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await failure
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetchFn.mock.calls)
+      expect(new Headers(init.headers).get("Idempotency-Key")).toBe("unchanged")
+  })
+
+  it("waits for Retry-After before repeating the same keyed extraction", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: "idempotency_request_in_progress", message: "busy", retry_after_seconds: 2 },
+          { status: 409, headers: { "Retry-After": "3" } },
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse({ cached: true }))
+    const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 1 })
+    const pending = t.request({
+      method: "POST",
+      path: "/v1/extract",
+      headers: { "Idempotency-Key": "same" },
+    })
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await pending).data).toMatchObject({ cached: true })
+    expect(fetchFn.mock.calls[1][1].headers).toEqual(fetchFn.mock.calls[0][1].headers)
+  })
+
+  it.each(["conflict", "idempotency_request_in_progress"])(
+    "does not retry unkeyed %s",
+    async (error) => {
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ error, message: "busy" }, { status: 409 }))
+      const t = new Transport({ apiKey: "k", fetch: fetchFn, maxRetries: 1 })
+      await expect(t.request({ method: "POST", path: "/v1/extract" })).rejects.toMatchObject({
+        status: 409,
+        retryable: false,
+      })
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it("retries on 500 then succeeds", async () => {
     const fetchFn = vi
       .fn()

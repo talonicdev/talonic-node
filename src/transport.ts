@@ -3,6 +3,8 @@ import {
   TalonicNetworkError,
   TalonicRateLimitError,
   TalonicTimeoutError,
+  TalonicValidationError,
+  TalonicServerError,
   errorFromResponse,
 } from "./errors.js"
 import type { CostInfo, RateLimitInfo, RequestOptions, TalonicConfig } from "./types.js"
@@ -177,7 +179,16 @@ export class Transport {
     const requestId = response.headers.get("x-request-id") ?? undefined
 
     if (!response.ok) {
-      throw errorFromResponse({ status: response.status, body: responseBody, rateLimit })
+      throw errorFromResponse({
+        status: response.status,
+        body: responseBody,
+        rateLimit,
+        keyedExtract:
+          opts.method === "POST" &&
+          opts.path === "/v1/extract" &&
+          !!new Headers(opts.headers).get("Idempotency-Key"),
+        retryAfter: response.headers.get("Retry-After"),
+      })
     }
 
     const data = responseBody as T & {
@@ -314,6 +325,11 @@ function parseIntHeader(value: string | null, fallback: number): number {
 }
 
 function computeBackoffMs(attempt: number, error: TalonicError): number {
+  if (
+    (error instanceof TalonicValidationError || error instanceof TalonicServerError) &&
+    error.retryAfterSeconds
+  )
+    return error.retryAfterSeconds * 1000
   // For rate-limit errors, respect the server-provided reset timestamp.
   if (error instanceof TalonicRateLimitError) {
     const waitMs = error.rateLimit.resetAt.getTime() - Date.now()
