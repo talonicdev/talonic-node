@@ -145,7 +145,23 @@ console.log(\`\${balance.balance_credits} credits remaining (\${balance.projecte
       { type: "code", language: "bash", code: "npm install @talonic/node\nnpm ls @talonic/node" },
       {
         type: "paragraph",
-        text: "Use Node.js 18 or newer. Check the installed version before requesting field evidence. Version 0.1.24 omits `include_provenance` on extraction. The [0.1.25 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.25) sends the option. Try the [offline invoice example](https://github.com/talonicdev/talonic-node/blob/main/examples/review-invoice.mjs) without an API key.",
+        text: "Use Node.js 18 or newer. Version 0.1.24 omits `include_provenance` on extraction. If you have 0.1.24, you can install the [0.1.26 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.26) for field evidence and the bundled invoice example. Skip this step if you already have 0.1.26 or newer.",
+      },
+      {
+        type: "code",
+        language: "bash",
+        title: "Optional upgrade from 0.1.24",
+        code: "npm install --save-exact https://github.com/talonicdev/talonic-node/releases/download/v0.1.26/talonic-node-0.1.26.tgz",
+      },
+      {
+        type: "paragraph",
+        text: "From your npm project directory, try three fictional responses without an API key or upload. The completed example cites line B on page 1 for 85 GBP. The pending example keeps the document ID. A missing page triggers manual review.",
+      },
+      {
+        type: "code",
+        language: "bash",
+        title: "Offline invoice review with 0.1.26 or newer",
+        code: "node node_modules/@talonic/node/examples/review-invoice.mjs complete\nnode node_modules/@talonic/node/examples/review-invoice.mjs pending\nnode node_modules/@talonic/node/examples/review-invoice.mjs missing",
       },
       {
         type: "paragraph",
