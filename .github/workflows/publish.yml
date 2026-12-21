@@ -17,6 +17,10 @@ permissions:
   contents: write
   id-token: write # npm trusted publishing (OIDC)
 
+concurrency:
+  group: publish-talonic-node
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -100,37 +104,37 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Choose an unused npm and Git version before building
+        id: version
+        run: |
+          set -euo pipefail
+          CURRENT=$(node -p "require('./package.json').version")
+          NEXT=$(node scripts/release-version.mjs)
+          if [ "$CURRENT" != "$NEXT" ]; then
+            npm version "$NEXT" --no-git-tag-version --ignore-scripts
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+
       - name: Build
         run: npm run build
 
       - name: Test
         run: npm test
 
-      - name: Auto-bump patch version
-        id: version
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          NPM_VERSION=$(npm view @talonic/node version 2>/dev/null || echo "0.0.0")
-          if [ "$CURRENT" = "$NPM_VERSION" ]; then
-            npm version patch --no-git-tag-version
-            NEW=$(node -p "require('./package.json').version")
-            echo "bumped=true" >> "$GITHUB_OUTPUT"
-            echo "version=$NEW" >> "$GITHUB_OUTPUT"
-            echo "Auto-bumped ${CURRENT} → ${NEW}"
-          else
-            echo "bumped=false" >> "$GITHUB_OUTPUT"
-            echo "version=$CURRENT" >> "$GITHUB_OUTPUT"
-            echo "Version ${CURRENT} not yet published — using as-is"
-          fi
-
       - name: Commit version bump
         if: steps.version.outputs.bumped == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json
+          git add package.json package-lock.json
           git commit -m "chore: bump @talonic/node to ${{ steps.version.outputs.version }} [skip ci]"
           git push
+
+      - name: Recheck main, npm and the release tag after tests
+        run: node scripts/release-version.mjs --verify
 
       - name: Publish to npm
         # Authenticates via npm trusted publishing: the package's npm settings
@@ -159,6 +163,7 @@ jobs:
             exit 0
           fi
           gh release create "v${VERSION}" \
+            --target "$(git rev-parse HEAD)" \
             --title "v${VERSION}" \
             --generate-notes
         env:
