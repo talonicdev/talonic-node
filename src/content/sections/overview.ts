@@ -27,7 +27,7 @@ export const sections: RawSection[] = [
       },
       {
         type: "paragraph",
-        text: "The top-level `extract()` method is the fastest path from document to structured data. Pass a local file path, a remote URL, in-memory bytes, or a previously uploaded `document_id` alongside an inline schema or a saved `schema_id`. The SDK reads the file, uploads it as multipart form data, and returns typed JSON in a single await. Every response also carries `rateLimit` and `cost` metadata parsed from response headers, so you can build budget-aware pipelines without extra API calls.",
+        text: "Pass a file, URL, in-memory bytes or an existing document ID to `extract()`. Read fields only after the extraction returns `complete`. On `processing`, keep the request and document IDs and poll the existing document rather than uploading it again.",
       },
       {
         type: "code",
@@ -57,8 +57,12 @@ const result = await talonic.extract({
   },
 })
 
-console.log(result.data)
-// { parties: [{ name: 'Acme Corp', role: 'Licensor' }, ...], effective_date: '2025-01-15', ... }
+if (result.status === 'complete') {
+  console.log(result.data)
+} else {
+  console.log('Pending', result.document.id, result.request_id)
+}
+// Example completed result: { parties: [{ name: 'Acme Corp', role: 'Licensor' }, ...], effective_date: '2025-01-15', ... }
 console.log(result.cost)
 // { costCredits: 8, costEur: 0.04, balanceCredits: 1892, ... }`,
       },
@@ -138,10 +142,10 @@ console.log(\`\${balance.balance_credits} credits remaining (\${balance.projecte
     description:
       "Install the official Talonic Node.js SDK with npm, yarn, pnpm, or bun. Requires Node.js 18+, ships ESM and CJS builds, and has zero runtime dependencies.",
     content: [
-      { type: "code", language: "bash", code: "npm install @talonic/node" },
+      { type: "code", language: "bash", code: "npm install @talonic/node\nnpm ls @talonic/node" },
       {
         type: "paragraph",
-        text: "The SDK requires Node.js 18 or newer and has zero runtime dependencies, so installing it adds exactly one package to your `node_modules`. There is nothing else to configure: no build step, no peer dependencies, and no native bindings. The published package includes the compiled JavaScript, TypeScript declaration files, and the `talonic` CLI binary.",
+        text: "Use Node.js 18 or newer. Check the installed version before requesting field evidence. Version 0.1.24 omits `include_provenance` on extraction. The [0.1.25 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.25) sends the option. Try the [offline invoice example](https://github.com/talonicdev/talonic-node/blob/main/examples/review-invoice.mjs) without an API key.",
       },
       {
         type: "paragraph",
@@ -168,7 +172,7 @@ bun add @talonic/node`,
         type: "paragraph",
         text: "After installation the `talonic` CLI binary is available in your project. Run `npx talonic --help` to verify the install. The CLI covers the most common operations — extraction, schema listing, and document listing — so you can test your API key from the terminal before writing any code. If you installed globally with `npm install -g @talonic/node`, the `talonic` command is available directly without `npx`.",
       },
-      { type: "heading", level: 3, id: "get-api-key", text: "Get an API key (30 seconds)" },
+      { type: "heading", level: 3, id: "get-api-key", text: "Get an API key" },
       {
         type: "paragraph",
         text: "Every user runs against their own Talonic workspace, so each user needs their own key. Workspaces are fully isolated: the documents you upload, the schemas you create, and the extractions you run are private to your workspace and invisible to every other account. Keys carry the `tlnc_` prefix and authenticate every SDK and CLI call via a bearer header.",
@@ -177,7 +181,7 @@ bun add @talonic/node`,
         type: "list",
         ordered: true,
         items: [
-          "Sign up at [app.talonic.com](https://app.talonic.com). Free tier: 50 extractions per day, no credit card.",
+          "Sign up at [app.talonic.com](https://app.talonic.com). Check [current plans and limits](https://talonic.com/pricing).",
           "Settings → API Keys → Create New Key.",
           "Copy the `tlnc_` value.",
           "Set it as the `TALONIC_API_KEY` environment variable, or pass it directly to the client constructor.",
@@ -249,11 +253,11 @@ npx talonic schemas list
     title: "Quick Start",
     seoTitle: "Quick Start — Extract Document Data with Talonic Node SDK",
     description:
-      "Extract structured data from a PDF in five lines of TypeScript: create a Talonic client, call extract() with a schema, and read typed, validated results.",
+      "Extract structured invoice data from a PDF with the Talonic Node.js SDK. Check whether processing has finished and verify the source evidence behind a total.",
     content: [
       {
         type: "paragraph",
-        text: "Extract structured data from a document in five lines. Create a client, call **extract()** with a file and schema, and read the typed result.",
+        text: "Use a document you have permission to process. This live call can cost credits. The example uses a version that supports field evidence.",
       },
       {
         type: "code",
@@ -265,6 +269,7 @@ const talonic = new Talonic({ apiKey: process.env.TALONIC_API_KEY! })
 
 const result = await talonic.extract({
   file_path: './invoice.pdf',
+  include_provenance: true,
   schema: {
     type: 'object',
     properties: {
@@ -276,12 +281,20 @@ const result = await talonic.extract({
   },
 })
 
-console.log(result.data)
-// { vendor_name: 'Acme Corp', invoice_number: 'INV-2024-0847', total_amount: 14250, due_date: '2024-03-15' }`,
+if (result.status === 'complete') {
+  const citation = result.provenance?.total_amount
+  if (citation?.page && citation.source_text) {
+    console.log(result.data.total_amount, citation.page, citation.source_text)
+  } else {
+    console.log('Review the original invoice')
+  }
+} else {
+  console.log('Pending', result.document.id, result.request_id)
+}`,
       },
       {
         type: "paragraph",
-        text: 'The `result` object contains the extracted `data` matching your schema, plus `rateLimit` and `cost` metadata. The `data` fields are typed according to your schema definition, so `total_amount` comes back as a number and `due_date` as a date string. Pass a full JSON Schema with `type: "object"` and `properties` for reliable results; when you omit the `required` array, the SDK auto-populates it from `properties` so the API cannot silently return `null` for fields you clearly intended to extract.',
+        text: 'Use `type: "object"` and `properties`. The SDK fills in `required` from the property names if omitted. Check each amount and currency against the original page. Missing evidence needs review. For a pending result, poll `talonic.documents.get(result.document.id)` at intervals with a deadline. Once the document is `completed`, confirm the saved extraction is `complete` and belongs to the intended request.',
       },
       {
         type: "paragraph",
@@ -306,9 +319,12 @@ const result = await talonic.extract({
   },
 })
 
-console.log(result.data.revenue)       // 4250000
-console.log(result.confidence?.overall) // 0.94
-console.log(result.document.pages)      // 12`,
+if (result.status === 'complete') {
+  console.log(result.data.revenue)
+  console.log(result.confidence?.overall)
+} else {
+  console.log('Pending', result.document.id, result.request_id)
+}`,
       },
       {
         type: "paragraph",
@@ -341,8 +357,13 @@ try {
       },
     },
   })
-  console.log(\`Extracted \${result.data.items?.length ?? 0} line items from \${result.document.filename}\`)
-  console.log(\`Cost: \${result.cost?.costCredits} credits, balance: \${result.cost?.balanceCredits}\`)
+  if (result.status === 'complete') {
+    const items = result.data.items
+    console.log(Array.isArray(items) ? items.length : 'Review missing items')
+    console.log(result.cost?.costCredits)
+  } else {
+    console.log('Pending', result.document.id, result.request_id)
+  }
 } catch (err) {
   if (err instanceof TalonicAuthError) {
     console.error('Invalid API key — check TALONIC_API_KEY')
@@ -369,9 +390,11 @@ const result = await talonic.extract({
   include_markdown: true,
 })
 
-console.log(result.data)       // structured extraction
-console.log(result.markdown)   // raw OCR markdown (when include_markdown is true)
-console.log(result.schema)     // { source: 'saved', id: 'sch_def456', definition: { ... } }`,
+if (result.status === 'complete') {
+  console.log(result.data, result.markdown, result.schema)
+} else {
+  console.log('Pending', result.document.id, result.request_id)
+}`,
       },
       {
         type: "callout",
@@ -386,12 +409,12 @@ console.log(result.schema)     // { source: 'saved', id: 'sch_def456', definitio
       {
         question: "How do I extract data from a PDF with the Talonic SDK?",
         answer:
-          "Import Talonic, create a client with your API key, and call talonic.extract() with a file path and schema. The result contains structured, schema-validated JSON.",
+          "Import Talonic, create a client with your API key, and call talonic.extract() with a file path and schema. Check the extraction status before reading fields.",
       },
       {
         question: "What does the extract result contain?",
         answer:
-          "The result includes a data object with fields matching your schema, plus rateLimit (limit, remaining, resetAt) and cost (credits consumed, EUR value, post-call balance) metadata. It also contains document metadata (filename, pages, size_bytes, mime_type), optional confidence scores (overall and per-field), and processing info (duration_ms, region).",
+          "A pending result includes the document and request IDs. A complete extraction includes data and may include evidence, confidence scores and cost information.",
       },
       {
         question: "Can I extract from a URL instead of a local file?",
