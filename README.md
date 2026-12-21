@@ -13,23 +13,23 @@ npm ls @talonic/node
 
 Requires Node.js 18 or newer. Zero runtime dependencies.
 
-**Check your installed version before requesting field evidence.** The npm package `0.1.24` omits `include_provenance` on extraction. The [0.1.25 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.25) sends the option on extraction and stored-result reads. If you need that release, install its published archive in your project and commit the lockfile.
+**Check the version before requesting field evidence.** Version 0.1.24 omits `include_provenance` on extraction. If you have 0.1.24, you can install the [0.1.26 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.26) for field evidence and the bundled example. Skip this step if you already have 0.1.26 or newer.
 
 ```sh
-npm install --save-exact https://github.com/talonicdev/talonic-node/releases/download/v0.1.25/talonic-node-0.1.25.tgz
+npm install --save-exact https://github.com/talonicdev/talonic-node/releases/download/v0.1.26/talonic-node-0.1.26.tgz
 ```
 
 ## Review a fictional invoice offline
 
-Save [review-invoice.mjs](https://github.com/talonicdev/talonic-node/blob/main/examples/review-invoice.mjs) beside your project’s `package.json` and run the commands below. The example uses the installed SDK with a local fetch mock. No API key, document upload or credits are needed.
+From the project directory where you installed 0.1.26 or newer with npm, run the [bundled example](https://github.com/talonicdev/talonic-node/blob/v0.1.26/examples/review-invoice.mjs). It uses the installed SDK with a local fetch mock. No API key, upload or credits are needed.
 
 ```sh
-node review-invoice.mjs
-node review-invoice.mjs pending
-node review-invoice.mjs missing
+node node_modules/@talonic/node/examples/review-invoice.mjs complete
+node node_modules/@talonic/node/examples/review-invoice.mjs pending
+node node_modules/@talonic/node/examples/review-invoice.mjs missing
 ```
 
-The first run checks whether the SDK sent the evidence option. On 0.1.25, expect line B, 85 GBP and a page 1 quote to compare with the invoice. On 0.1.24, expect an omitted-option warning and a request for manual review. The second run keeps the document ID. The third withholds the amount when the page is missing. These scripted responses illustrate integration behavior only.
+The completed example checks whether the SDK requested evidence. It prints line B, 85 GBP and a page 1 quote. The pending example keeps the existing document ID. The missing-page example withholds the amount and asks for manual review.
 
 ## Get an API key
 
@@ -146,7 +146,7 @@ const talonic = new Talonic({
 })
 ```
 
-**On the development branch after the 0.1.25 tag**, a keyed extraction also waits for the server delay on a 409 with code `idempotency_request_in_progress` and reuses the same key within the retry budget. That branch also reads a particular stored schema result with `talonic.extractions.get(id, { request_id, include_provenance: true })`.
+Starting with 0.1.26, a keyed extraction waits for the server delay on a 409 with code `idempotency_request_in_progress` and reuses the same key within the retry budget. To read a particular stored schema result, use `talonic.extractions.get(id, { request_id, include_provenance: true })`.
 
 The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. Backoff is exponential with jitter, capped at 16s. The API may set `retryable: false` on a specific error; the SDK respects that and does not retry.
 
