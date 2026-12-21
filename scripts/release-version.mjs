@@ -45,7 +45,13 @@ export function readReleaseVersion(run, manifest, lock, verify) {
   ) {
     throw new Error("Check the package identity and lockfile version")
   }
-  const registry = JSON.parse(run("npm", ["view", name, "versions", "dist-tags", "--json"]))
+  // npm 12 wraps a multi-field view in a result list. Only one package
+  // may supply the version history and dist-tags for this release.
+  const result = JSON.parse(run("npm", ["view", name, "versions", "dist-tags", "--json"]))
+  if (Array.isArray(result) && result.length !== 1) {
+    throw new Error("Expected one npm package result")
+  }
+  const registry = Array.isArray(result) ? result[0] : result
   const refs = run("git", ["ls-remote", "--refs", "origin", "refs/heads/main", "refs/tags/v*"])
   const head = run("git", ["rev-parse", "HEAD"]).trim()
   const next = selectVersion(version, registry, refs, head)

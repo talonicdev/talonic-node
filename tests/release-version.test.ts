@@ -36,6 +36,27 @@ it("stops on a second collision, an older checkout or uncertain data", () => {
   expect(() => selectVersion("0.1.25", {}, refs([]), head)).toThrow("npm")
 })
 
+it("accepts one npm 12 result and rejects ambiguous or invalid version histories", () => {
+  const pkg = { name: "@talonic/node", version: "0.1.25" }
+  const lock = { version: pkg.version, packages: { "": pkg } }
+  const lookup = (result: unknown) =>
+    readReleaseVersion(
+      (command: string, args: string[]) => {
+        if (command === "npm") return JSON.stringify(result)
+        return args[0] === "ls-remote" ? refs(["0.1.25"]) : head
+      },
+      pkg,
+      lock,
+      false,
+    )
+  const valid = registry("0.1.24")
+  expect(lookup([valid])).toBe("0.1.26")
+  expect(lookup(valid)).toBe("0.1.26")
+  for (const invalid of [[], [valid, valid], [null], [[valid]], [{ versions: [] }]]) {
+    expect(() => lookup(invalid)).toThrow(/npm/)
+  }
+})
+
 it("propagates registry and Git failures and rechecks the final version", () => {
   const pkg = { name: "@talonic/node", version: "0.1.25" }
   const lock = { version: pkg.version, packages: { "": pkg } }
