@@ -7,7 +7,7 @@ export const sections: RawSection[] = [
     title: "Extract",
     seoTitle: "extract() Method — Talonic Node SDK Document Extraction",
     description:
-      "Call talonic.extract() with a file and JSON Schema to receive structured, validated data plus confidence scores and per-call cost metadata in one await.",
+      "Use talonic.extract() with a file and JSON Schema. Handle pending responses and read structured data, optional confidence scores and evidence on completion.",
     content: [
       {
         type: "paragraph",
@@ -55,7 +55,7 @@ if (result.status === 'processing') {
       },
       {
         type: "paragraph",
-        text: "Under the hood, **extract()** reads the file from disk (or fetches it from a URL), uploads it as multipart form data, and returns the structured result in a single round-trip. The response includes a `cost` block with credit consumption and a `rateLimit` object parsed from response headers.",
+        text: "The SDK submits multipart form data. HTTP 202 means the request was accepted. A pending response has no extracted fields. Cost and rate-limit information depend on the response headers.",
       },
       {
         type: "code",

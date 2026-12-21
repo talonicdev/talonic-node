@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Review a fictional invoice offline, check whether the installed SDK requests evidence and handle a missing page or pending result.
+
 - Read a stored extraction with `extractions.get(id, { request_id })`. Results expose confidence basis, schema and result links.
 - A keyed extraction waits for the server delay on `idempotency_request_in_progress` or `idempotency_unavailable` within the configured retry budget.
 

@@ -1,26 +1,41 @@
 # @talonic/node
 
-Official Talonic SDK for Node.js and TypeScript. Extract structured, schema-validated data from any document.
+Extract structured data from invoices and other documents with the official Talonic Node.js SDK. Define a JSON Schema, handle pending responses and check the page behind an amount.
 
-> **Status:** Core surface stable. Live `extract` is verified end-to-end against production. `documents.filter()` now passes canonical field names directly to the API for server-side resolution; remaining edge cases are tracked in [Known issues](#known-issues).
-
-> **Looking for the AI agent path?** [`@talonic/mcp`](https://github.com/talonicdev/talonic-mcp) wraps this SDK as a Model Context Protocol server. Easiest install is the hosted endpoint at `https://mcp.talonic.com/mcp` from Claude.ai's "Add custom connector" flow, which authenticates via OAuth 2.1 against `app.talonic.com` (no API key in the connector config). For IDE-style clients (Claude Desktop, Cursor, Cline, Continue, Cowork), use the local stdio install: `npx -y @talonic/mcp@latest` with `TALONIC_API_KEY` in env. Either way, any MCP-aware agent can extract documents directly.
-
-> **Looking for the Python path?** [`talonic`](https://github.com/talonicdev/talonic-python) on PyPI. `pip install talonic`. Same API surface as this Node SDK, both sync and async.
+For a connected agent, see [Talonic MCP](https://github.com/talonicdev/talonic-mcp). For Python, see [talonic on PyPI](https://pypi.org/project/talonic/).
 
 ## Install
 
 ```bash
 npm install @talonic/node
+npm ls @talonic/node
 ```
 
 Requires Node.js 18 or newer. Zero runtime dependencies.
 
-## Get an API key (30 seconds)
+**Check your installed version before requesting field evidence.** The npm package `0.1.24` omits `include_provenance` on extraction. The [0.1.25 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.25) sends the option on extraction and stored-result reads. If you need that release, install its published archive in your project and commit the lockfile.
 
-Every user runs against their own Talonic workspace, so each user needs their own key. Workspaces are isolated; your documents and schemas are private to you.
+```sh
+npm install --save-exact https://github.com/talonicdev/talonic-node/releases/download/v0.1.25/talonic-node-0.1.25.tgz
+```
 
-1. Sign up at [https://app.talonic.com](https://app.talonic.com). Free tier: 50 extractions per day, no credit card.
+## Review a fictional invoice offline
+
+Save [review-invoice.mjs](https://github.com/talonicdev/talonic-node/blob/main/examples/review-invoice.mjs) beside your project’s `package.json` and run the commands below. The example uses the installed SDK with a local fetch mock. No API key, document upload or credits are needed.
+
+```sh
+node review-invoice.mjs
+node review-invoice.mjs pending
+node review-invoice.mjs missing
+```
+
+The first run checks whether the SDK sent the evidence option. On 0.1.25, expect line B, 85 GBP and a page 1 quote to compare with the invoice. On 0.1.24, expect an omitted-option warning and a request for manual review. The second run keeps the document ID. The third withholds the amount when the page is missing. These scripted responses illustrate integration behavior only.
+
+## Get an API key
+
+For a live extraction use documents you are authorized to process. Calls may cost credits.
+
+1. Sign up at [app.talonic.com](https://app.talonic.com). Check [current plans and limits](https://talonic.com/pricing).
 2. Settings → API Keys → Create New Key.
 3. Copy the `tlnc_` value.
 4. Set it as the `TALONIC_API_KEY` environment variable, or pass it directly to the client constructor.
@@ -46,17 +61,24 @@ const result = await talonic.extract({
   },
 })
 
-console.log(result.data)
-// { vendor_name: "Acme Corp", invoice_number: "INV-2024-0847", total_amount: 14250, due_date: "2024-03-15" }
-
-console.log(result.confidence.overall)
-// 0.97   — overall extraction confidence (0..1)
+if (result.status === "complete") {
+  console.log(result.data)
+  console.log(result.confidence?.overall)
+} else if (result.status === "processing") {
+  console.log("Pending", result.document.id, result.request_id)
+} else {
+  throw new Error("No completed extraction")
+}
 
 console.log(result.rateLimit)
 // { limit, remaining, resetAt }   — parsed from X-RateLimit-* headers
 ```
 
-Pass full JSON Schema with `type: "object"` and `properties` for reliable results. The SDK auto-populates `required` from `properties` when omitted, so you cannot accidentally end up with the silent-empty-data footgun where the API returns `null` for fields you intended to extract. Pass `include_markdown: true` to also receive the raw OCR markdown the extraction engine worked from.
+Use `type: "object"` and `properties`. The SDK fills in `required` from the property names if you omit it. Validate the returned fields and units before using them.
+
+On HTTP 202, keep the request and document IDs. Poll [document status](https://talonic.com/docs/api/get-document) with `talonic.documents.get(result.document.id)` at intervals with a deadline. Once the document is `completed`, check the [saved extraction](https://talonic.com/docs/api/get-extraction) for `complete` before reading its fields. Do not upload the same document again. If several requests share a document, verify which result you received.
+
+On a supported version, add `include_provenance: true` to the extraction request. Compare `result.provenance?.total_amount` with the original page. A citation may lack a page or source text. Preserve empty positions in repeated fields. The data-only export omits the evidence.
 
 ## API surface
 
@@ -124,7 +146,7 @@ const talonic = new Talonic({
 })
 ```
 
-For a keyed extraction, the SDK also waits for the server delay on a 409 with code `idempotency_request_in_progress` and reuses the same key within the retry budget. Read a particular stored schema result with `talonic.extractions.get(id, { request_id, include_provenance: true })`.
+**On the development branch after the 0.1.25 tag**, a keyed extraction also waits for the server delay on a 409 with code `idempotency_request_in_progress` and reuses the same key within the retry budget. That branch also reads a particular stored schema result with `talonic.extractions.get(id, { request_id, include_provenance: true })`.
 
 The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. Backoff is exponential with jitter, capped at 16s. The API may set `retryable: false` on a specific error; the SDK respects that and does not retry.
 
