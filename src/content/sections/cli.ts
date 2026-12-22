@@ -50,7 +50,7 @@ talonic --version`,
       },
       {
         type: "paragraph",
-        text: "Workspace commands read `TALONIC_API_KEY` from the environment. `TALONIC_BASE_URL` configures the SDK base URL for those commands. The sample ignores both settings.",
+        text: "Workspace commands read `TALONIC_API_KEY` from the environment. `TALONIC_BASE_URL` configures the SDK base URL for those commands. The CLI has no `--api-key` flag. The sample ignores both settings.",
       },
       {
         type: "code",
@@ -82,7 +82,7 @@ talonic extract <file_path> [options]
       },
       {
         type: "paragraph",
-        text: "Workspace commands print the SDK response as JSON. List responses include `data` and `pagination`. The sample prints the three verified records and their references.",
+        text: "Workspace commands print the SDK response as JSON. List responses include `data` and `pagination`. Read document IDs with `jq '.data[].id'`. The sample prints the three verified records and their references.",
       },
       {
         type: "code",
