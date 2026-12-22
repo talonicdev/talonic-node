@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Verify a fictional work order against the public MCP sample with `talonic sample`. The command needs no workspace credentials or files.
+
+### Changed
+
+- The install guide shows how to upgrade from version 0.1.24 with npm.
+
+## [0.1.27] - 2026-12-21
+
 ### Changed
 
 - The install guide shows how to run all three invoice examples from the installed package.
