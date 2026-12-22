@@ -145,13 +145,27 @@ console.log(\`\${balance.balance_credits} credits remaining (\${balance.projecte
       { type: "code", language: "bash", code: "npm install @talonic/node\nnpm ls @talonic/node" },
       {
         type: "paragraph",
-        text: "Use Node.js 18 or newer. Version 0.1.24 omits `include_provenance` on extraction. If you have 0.1.24, you can install the [0.1.26 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.26) for field evidence and the bundled invoice example. Skip this step if you already have 0.1.26 or newer.",
+        text: "Use Node.js 18 or newer. Version 0.1.24 omits `include_provenance` on extraction. For field evidence use 0.1.27 or newer from npm. Upgrade an older install with the following command.",
       },
       {
         type: "code",
         language: "bash",
-        title: "Optional upgrade from 0.1.24",
-        code: "npm install --save-exact https://github.com/talonicdev/talonic-node/releases/download/v0.1.26/talonic-node-0.1.26.tgz",
+        title: "Upgrade from 0.1.24",
+        code: "npm install @talonic/node@latest",
+      },
+      {
+        type: "code",
+        language: "bash",
+        title: "Check the public sample without a key",
+        code: "npx @talonic/node@latest sample",
+      },
+      {
+        type: "paragraph",
+        text: "Which property is work order `WO-50480` for? Check the issue `FX-101839`, then property `PRP-21346`. The output gives all three source records and the fields connecting them. Compare them with the [public dataset](https://talonic.com/registry-sample.json) or [try another order in your browser](https://talonic.com/agents#sample).",
+      },
+      {
+        type: "paragraph",
+        text: "This command sends only a fixed, fictional lookup to [Talonic’s public MCP endpoint](https://mcp.talonic.com/sample). It uses no files or workspace credentials. Missing records, an unexpected dataset or a broken link cause a nonzero exit. The output shows a checked example on fictional records.",
       },
       {
         type: "paragraph",
@@ -160,7 +174,7 @@ console.log(\`\${balance.balance_credits} credits remaining (\${balance.projecte
       {
         type: "code",
         language: "bash",
-        title: "Offline invoice review with 0.1.26 or newer",
+        title: "Offline invoice review with 0.1.27 or newer",
         code: "node node_modules/@talonic/node/examples/review-invoice.mjs complete\nnode node_modules/@talonic/node/examples/review-invoice.mjs pending\nnode node_modules/@talonic/node/examples/review-invoice.mjs missing",
       },
       {

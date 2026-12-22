@@ -4,6 +4,18 @@ Extract structured data from invoices and other documents with the official Talo
 
 For a connected agent, see [Talonic MCP](https://github.com/talonicdev/talonic-mcp). For Python, see [talonic on PyPI](https://pypi.org/project/talonic/).
 
+## Verify a public MCP answer without an API key
+
+```bash
+npx @talonic/node@latest sample
+```
+
+Which property is work order `WO-50480` for? Check the issue `FX-101839`, then property `PRP-21346`. The output gives all three source records and the fields connecting them. Compare them with the [public dataset](https://talonic.com/registry-sample.json) or [try another order in your browser](https://talonic.com/agents#sample).
+
+This command sends only a fixed, fictional lookup to [Talonic’s public MCP endpoint](https://mcp.talonic.com/sample). It uses no files or workspace credentials. Missing records, an unexpected dataset or a broken link cause a nonzero exit. The output shows a checked example on fictional records.
+
+When you need to [find tables and fields in your own systems](https://talonic.com/docs/data-registry/discover-tables-and-permissions), connect as the person who will use the answer. To compare two exports before uploading, [check the join offline](https://talonic.com/docs/workflows/check-data-quality).
+
 ## Install
 
 ```bash
@@ -13,15 +25,15 @@ npm ls @talonic/node
 
 Requires Node.js 18 or newer. Zero runtime dependencies.
 
-**Check the version before requesting field evidence.** Version 0.1.24 omits `include_provenance` on extraction. If you have 0.1.24, you can install the [0.1.26 GitHub release](https://github.com/talonicdev/talonic-node/releases/tag/v0.1.26) for field evidence and the bundled example. Skip this step if you already have 0.1.26 or newer.
+Version 0.1.24 omits `include_provenance` on extraction. For field evidence use 0.1.27 or newer from npm. Upgrade an older install with the following command.
 
 ```sh
-npm install --save-exact https://github.com/talonicdev/talonic-node/releases/download/v0.1.26/talonic-node-0.1.26.tgz
+npm install @talonic/node@latest
 ```
 
 ## Review a fictional invoice offline
 
-From the project directory where you installed 0.1.26 or newer with npm, run the [bundled example](https://github.com/talonicdev/talonic-node/blob/v0.1.26/examples/review-invoice.mjs). It uses the installed SDK with a local fetch mock. No API key, upload or credits are needed.
+From the project directory where you installed 0.1.27 or newer with npm, run the [bundled example](https://github.com/talonicdev/talonic-node/blob/main/examples/review-invoice.mjs). It uses the installed SDK with a local fetch mock. No API key, upload or credits are needed.
 
 ```sh
 node node_modules/@talonic/node/examples/review-invoice.mjs complete
@@ -35,7 +47,7 @@ The completed example checks whether the SDK requested evidence. It prints line 
 
 For a live extraction use documents you are authorized to process. Calls may cost credits.
 
-1. Sign up at [app.talonic.com](https://app.talonic.com). Check [current plans and limits](https://talonic.com/pricing).
+1. Sign in at [app.talonic.com](https://app.talonic.com). New accounts may need approval. Check [current plans and limits](https://talonic.com/pricing).
 2. Settings → API Keys → Create New Key.
 3. Copy the `tlnc_` value.
 4. Set it as the `TALONIC_API_KEY` environment variable, or pass it directly to the client constructor.
@@ -124,7 +136,7 @@ Per-call cost is also surfaced on the `extract` response under `result.cost` (`c
 
 ## CLI
 
-The package ships with a `talonic` binary:
+The package includes the `talonic` command. Run `talonic sample` without a key. Workspace commands require `TALONIC_API_KEY`.
 
 ```bash
 talonic schemas list

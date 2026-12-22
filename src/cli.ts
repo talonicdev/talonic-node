@@ -13,6 +13,7 @@ import { Talonic } from "./client.js"
 import { TalonicError } from "./errors.js"
 import type { ExtractParams, SchemaDefinition } from "./resources/extract.js"
 import type { ListDocumentsParams } from "./resources/documents.js"
+import { runSample } from "./sample.js"
 import { VERSION } from "./version.js"
 
 /**
@@ -75,6 +76,7 @@ USAGE
   talonic <command> [options]
 
 COMMANDS
+  sample                                    Verify a fictional work order online (no key)
   schemas list                              List all saved schemas
   schemas get <id>                          Get a schema by ID
   documents list [--per-page=N]             List documents
@@ -94,10 +96,11 @@ EXTRACT OPTIONS
   --include-markdown                        Include OCR markdown in the response
 
 ENVIRONMENT
-  TALONIC_API_KEY    (required)             Your Talonic API key
+  TALONIC_API_KEY    (workspace commands)   Your Talonic API key
   TALONIC_BASE_URL   (optional)             Override the API base URL
 
 EXAMPLES
+  talonic sample
   talonic schemas list
   talonic documents list --per-page=10
   talonic extract ./invoice.pdf \\
@@ -228,6 +231,14 @@ export async function run(
   ) {
     out(HELP_TEXT)
     return 0
+  }
+
+  if (parsed.positional[0] === "sample") {
+    if (argv.length !== 1) {
+      err("Usage: talonic sample")
+      return 1
+    }
+    return runSample(out, err)
   }
 
   const apiKey = env["TALONIC_API_KEY"]
