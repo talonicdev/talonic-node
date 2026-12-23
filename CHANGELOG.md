@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Honor `Retry-After` on rate limits and server errors. For waits over 60 seconds, surface the delay immediately. A far-future rate reset also stops automatic retries.
+- Stop repeating unkeyed extractions after timeouts, lost responses and server errors. Supply `idempotency_key` on the first request to retry the same work safely.
+
+## [0.1.28] - 2026-12-22
+
 ### Added
 
 - Verify a fictional work order against the public MCP sample with `talonic sample`. The command needs no workspace credentials or files.

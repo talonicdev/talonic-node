@@ -15,6 +15,33 @@ const apiBody = (code: string, message: string, retryable = false) => ({
   error: { code, message, retryable, request_id: "req_test" },
 })
 
+describe("Retry-After", () => {
+  it.each(["", "-1", "Infinity", "soon", "NaN", "1e2", "0x10", "20 seconds"])(
+    "ignores an invalid delay %j without disabling normal backoff",
+    (retryAfter) => {
+      const error = errorFromResponse({ status: 503, body: {}, retryAfter })
+      expect(error.retryAfterSeconds).toBeUndefined()
+      expect(error.retryable).toBe(true)
+    },
+  )
+
+  it("uses a keyed conflict's body delay if the header cannot be read", () => {
+    const error = errorFromResponse({
+      status: 409,
+      extract: "keyed",
+      body: { error: "idempotency_request_in_progress", retry_after_seconds: 90 },
+      retryAfter: "-1",
+    })
+    expect(error).toMatchObject({ retryAfterSeconds: 90, retryable: false })
+  })
+
+  it("keeps a nested refusal even when error details are incomplete", () => {
+    expect(
+      errorFromResponse({ status: 429, body: { error: { retryable: false } }, retryAfter: "2" }),
+    ).toMatchObject({ retryable: false, retryAfterSeconds: 2 })
+  })
+})
+
 describe("TalonicError class hierarchy", () => {
   it("base class carries all expected fields", () => {
     const err = new TalonicError({

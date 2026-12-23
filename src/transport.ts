@@ -3,8 +3,7 @@ import {
   TalonicNetworkError,
   TalonicRateLimitError,
   TalonicTimeoutError,
-  TalonicValidationError,
-  TalonicServerError,
+  MAX_RETRY_WAIT_SECONDS,
   errorFromResponse,
 } from "./errors.js"
 import type { CostInfo, RateLimitInfo, RequestOptions, TalonicConfig } from "./types.js"
@@ -14,7 +13,6 @@ const DEFAULT_BASE_URL = "https://api.talonic.com"
 const DEFAULT_TIMEOUT_MS = 60_000
 const DEFAULT_MAX_RETRIES = 3
 const MAX_BACKOFF_MS = 16_000
-const MAX_RATE_LIMIT_WAIT_MS = 60_000
 
 /**
  * The body shape accepted by the global fetch implementation.
@@ -104,16 +102,23 @@ export class Transport {
    * Throws a TalonicError subclass on terminal failures.
    */
   async request<T>(opts: RequestOptions): Promise<RequestResult<T>> {
+    // A lost response does not tell us whether the server accepted the upload.
+    const extract =
+      opts.method === "POST" && opts.path === "/v1/extract"
+        ? new Headers(opts.headers).get("Idempotency-Key")
+          ? "keyed"
+          : "unkeyed"
+        : undefined
     let attempt = 0
     let lastError: TalonicError | undefined
 
     while (attempt <= this.#config.maxRetries) {
       try {
-        return await this.#requestOnce<T>(opts)
+        return await this.#requestOnce<T>(opts, extract)
       } catch (err) {
-        lastError = this.#normalizeError(err)
+        lastError = this.#normalizeError(err, extract !== "unkeyed")
 
-        if (!lastError.retryable || attempt === this.#config.maxRetries) {
+        if (opts.signal?.aborted || !lastError.retryable || attempt === this.#config.maxRetries) {
           throw lastError
         }
 
@@ -134,7 +139,10 @@ export class Transport {
     )
   }
 
-  async #requestOnce<T>(opts: RequestOptions): Promise<RequestResult<T>> {
+  async #requestOnce<T>(
+    opts: RequestOptions,
+    extract: "keyed" | "unkeyed" | undefined,
+  ): Promise<RequestResult<T>> {
     const url = this.#buildUrl(opts.path, opts.query)
     const headers = this.#buildHeaders(opts.headers, opts.body)
     const body = serializeBody(opts.body)
@@ -163,11 +171,13 @@ export class Transport {
         throw new TalonicTimeoutError({
           message: `Request timed out after ${this.#config.timeout}ms`,
           timeoutMs: this.#config.timeout,
+          retryable: extract !== "unkeyed" && !opts.signal?.aborted,
         })
       }
       throw new TalonicNetworkError({
         message: err instanceof Error ? err.message : String(err),
         cause: err,
+        retryable: extract !== "unkeyed",
       })
     } finally {
       clearTimeout(timeoutId)
@@ -183,10 +193,8 @@ export class Transport {
         status: response.status,
         body: responseBody,
         rateLimit,
-        keyedExtract:
-          opts.method === "POST" &&
-          opts.path === "/v1/extract" &&
-          !!new Headers(opts.headers).get("Idempotency-Key"),
+        extract,
+        requestId,
         retryAfter: response.headers.get("Retry-After"),
       })
     }
@@ -236,9 +244,10 @@ export class Transport {
     return headers
   }
 
-  #normalizeError(err: unknown): TalonicError {
+  #normalizeError(err: unknown, retryable: boolean): TalonicError {
     if (err instanceof TalonicError) return err
     return new TalonicNetworkError({
+      retryable,
       message: err instanceof Error ? err.message : String(err),
       cause: err,
     })
@@ -325,17 +334,11 @@ function parseIntHeader(value: string | null, fallback: number): number {
 }
 
 function computeBackoffMs(attempt: number, error: TalonicError): number {
-  if (
-    (error instanceof TalonicValidationError || error instanceof TalonicServerError) &&
-    error.retryAfterSeconds
-  )
-    return error.retryAfterSeconds * 1000
+  if (error.retryAfterSeconds !== undefined) return Math.ceil(error.retryAfterSeconds * 1000)
   // For rate-limit errors, respect the server-provided reset timestamp.
   if (error instanceof TalonicRateLimitError) {
     const waitMs = error.rateLimit.resetAt.getTime() - Date.now()
-    if (waitMs > 0 && waitMs < MAX_RATE_LIMIT_WAIT_MS) {
-      return waitMs + 100
-    }
+    if (waitMs > 0) return Math.min(waitMs + 100, MAX_RETRY_WAIT_SECONDS * 1000)
   }
   // Otherwise exponential backoff with jitter: 1s, 2s, 4s, capped at 16s.
   const base = Math.min(1000 * 2 ** attempt, MAX_BACKOFF_MS)

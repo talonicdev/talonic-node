@@ -160,7 +160,9 @@ const talonic = new Talonic({
 
 Starting with 0.1.26, a keyed extraction waits for the server delay on a 409 with code `idempotency_request_in_progress` and reuses the same key within the retry budget. To read a particular stored schema result, use `talonic.extractions.get(id, { request_id, include_provenance: true })`.
 
-The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. Backoff is exponential with jitter, capped at 16s. The API may set `retryable: false` on a specific error; the SDK respects that and does not retry.
+**Avoid duplicate uploads.** Pass `idempotency_key` to `talonic.extract()` on the first attempt. Keep the key and input together for retries. Each new job needs a different key. Without a key, the SDK only retries an eligible 429. If an upload times out, the connection breaks or the server returns a 5xx, check for the original document before submitting another.
+
+For other requests and keyed extractions, the SDK normally retries 429s, temporary server errors, network errors and timeouts. It honors `retryable: false`. An explicit `Retry-After` takes precedence over `X-RateLimit-Reset` on 429. If a requested wait exceeds 60 seconds, the SDK raises immediately. Check `err.retryAfterSeconds` for the requested delay or `err.rateLimit.resetAt` for a rate reset. Otherwise the SDK uses exponential backoff with jitter. Set `maxRetries: 0` to turn off automatic retries.
 
 ## Rate limits
 
@@ -173,7 +175,7 @@ result.data // SchemaList
 result.rateLimit // { limit, remaining, resetAt } | null
 ```
 
-Since 0.1.8, `rateLimit` is **nullable**. When the response carries no `X-RateLimit-*` headers (e.g. enterprise / unlimited tier, or any path that does not run through the rate-limit interceptor) the SDK returns `rateLimit: null` instead of a sentinel zeros object. Handle the null case explicitly when reading `result.rateLimit.limit` and friends. `TalonicRateLimitError.rateLimit` stays non-null on 429 since the response always carries the headers in practice.
+A successful response has `rateLimit: null` when the service sent no rate headers. On a 429, `TalonicRateLimitError.rateLimit` is always present. If no rate headers arrived, its counts are zero and `resetAt` is the Unix epoch. Check `retryAfterSeconds` first.
 
 ## Errors
 
@@ -185,8 +187,8 @@ import {
   TalonicAuthError,       // 401, 403
   TalonicNotFoundError,   // 404
   TalonicValidationError, // 400, 409, 413, 422
-  TalonicRateLimitError,  // 429 (after retries exhausted)
-  TalonicServerError,     // 500, 502, 503, 504 (after retries exhausted)
+  TalonicRateLimitError,  // 429
+  TalonicServerError,     // 500, 502, 503, 504
   TalonicNetworkError,    // DNS / TCP failures
   TalonicTimeoutError,    // request exceeded timeout
 } from "@talonic/node"
@@ -195,7 +197,7 @@ try {
   await talonic.extract({ ... })
 } catch (err) {
   if (err instanceof TalonicRateLimitError) {
-    console.log(`Reset at ${err.rateLimit.resetAt}`)
+    console.log(err.retryAfterSeconds, err.rateLimit.resetAt)
   } else if (err instanceof TalonicError) {
     console.error(`${err.code} (status ${err.status}, request ${err.requestId}): ${err.message}`)
   }
