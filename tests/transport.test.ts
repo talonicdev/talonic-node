@@ -425,6 +425,171 @@ describe("Transport: retry behavior", () => {
     },
   )
 
+  it.each([429, 500, 503])(
+    "honors Retry-After on %i and stops above one minute",
+    async (status) => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({}, { status, headers: { "Retry-After": "60" } }))
+        .mockResolvedValueOnce(
+          jsonResponse(
+            {},
+            { status, headers: { "Retry-After": "61", "x-request-id": "req_wait" } },
+          ),
+        )
+        .mockResolvedValueOnce(jsonResponse({}))
+      const t = new Transport({ apiKey: "k", fetch })
+      const result = t.request({ method: "GET", path: "/v1/foo" }).catch((e) => e)
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(await result).toMatchObject({
+        status,
+        retryAfterSeconds: 61,
+        requestId: "req_wait",
+        retryable: false,
+      })
+    },
+  )
+
+  it("uses a zero delay and ignores a different reset window when Retry-After is explicit", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {},
+          {
+            status: 429,
+            headers: {
+              "Retry-After": "0",
+              "X-RateLimit-Reset": new Date(Date.now() + 3600_000).toISOString(),
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+    const t = new Transport({ apiKey: "k", fetch })
+    const pending = t.request({ method: "GET", path: "/v1/foo" })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect((await pending).data).toMatchObject({ ok: true })
+  })
+
+  it("returns a long rate reset immediately when the requested delay is unusable", async () => {
+    const resetAt = new Date(Date.now() + 3_600_000)
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {},
+          {
+            status: 429,
+            headers: { "Retry-After": "-1", "X-RateLimit-Reset": resetAt.toISOString() },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse({}))
+    const t = new Transport({ apiKey: "k", fetch })
+    const result = t.request({ method: "GET", path: "/v1/foo" }).catch((e) => e)
+    await vi.runAllTimersAsync()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await result).toMatchObject({ status: 429, retryable: false, rateLimit: { resetAt } })
+  })
+
+  it.each([500, 502, 503, 504])("keeps an unkeyed upload to one attempt on %i", async (status) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ code: "unavailable", message: "Try again", retryable: true }, { status }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}))
+    const t = new Transport({ apiKey: "k", fetch })
+    const result = t.request({ method: "POST", path: "/v1/extract" }).catch((e) => e)
+    await vi.runAllTimersAsync()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await result).toMatchObject({ name: "TalonicServerError", status, retryable: false })
+  })
+
+  it.each(["AbortError", "TypeError"])(
+    "does not resend an unkeyed extraction after %s",
+    async (name) => {
+      const fetch = vi
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error("lost"), { name }))
+        .mockResolvedValueOnce(jsonResponse({}))
+      const t = new Transport({ apiKey: "k", fetch })
+      const result = t
+        .request({ method: "POST", path: "/v1/extract", headers: { "Idempotency-Key": "  " } })
+        .catch((e) => e)
+      await vi.runAllTimersAsync()
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(await result).toMatchObject({
+        code: name === "AbortError" ? "timeout" : "network_error",
+        status: 0,
+        retryable: false,
+      })
+    },
+  )
+
+  it("reuses the same key and payload when the extraction response is lost", async () => {
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("lost"))
+      .mockResolvedValueOnce(jsonResponse({ cached: true }))
+    const t = new Transport({ apiKey: "k", fetch })
+    const body = new FormData()
+    body.set("document_id", "invoice")
+    const result = t.request({
+      method: "POST",
+      path: "/v1/extract",
+      body,
+      headers: { "Idempotency-Key": "invoice-v1" },
+    })
+    await vi.runAllTimersAsync()
+    expect((await result).data).toMatchObject({ cached: true })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetch.mock.calls) {
+      expect(init.body).toBe(body)
+      expect(new Headers(init.headers).get("idempotency-key")).toBe("invoice-v1")
+    }
+  })
+
+  it("retries an unkeyed upload after a short rate limit, unless the API forbids it", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({}, { status: 429, headers: { "Retry-After": "3" } }))
+      .mockResolvedValueOnce(
+        jsonResponse({ retryable: false }, { status: 429, headers: { "Retry-After": "2" } }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}))
+    const t = new Transport({ apiKey: "k", fetch })
+    const result = t.request({ method: "POST", path: "/v1/extract" }).catch((e) => e)
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await result).toMatchObject({ status: 429, retryAfterSeconds: 2, retryable: false })
+  })
+
+  it.each([
+    "Sun, 06 Nov 1994 08:49:37 GMT",
+    "Sunday, 06-Nov-94 08:49:37 GMT",
+    "Sun Nov  6 08:49:37 1994",
+  ])("returns an absolute Retry-After as a delay in seconds: %s", async (date) => {
+    vi.setSystemTime(new Date("1994-11-06T08:47:37Z"))
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({}, { status: 503, headers: { "Retry-After": date } }))
+    const t = new Transport({ apiKey: "k", fetch })
+    const result = t.request({ method: "GET", path: "/v1/foo" }).catch((e) => e)
+    await vi.runAllTimersAsync()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await result).toMatchObject({ retryable: false, retryAfterSeconds: 120 })
+  })
+
   it("retries on 500 then succeeds", async () => {
     const fetchFn = vi
       .fn()

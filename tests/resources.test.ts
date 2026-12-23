@@ -139,6 +139,22 @@ describe("Talonic.extract", () => {
     expect(result.provenance).toEqual(provenance)
   })
 
+  it("sends a file once when the server may have accepted it and no key was provided", async () => {
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("response lost"))
+      .mockResolvedValueOnce(jsonResponse({}))
+    const client = new Talonic({ apiKey: "k", fetch })
+    await expect(
+      client.extract({ file: Buffer.from("invoice"), filename: "invoice.pdf" }),
+    ).rejects.toMatchObject({
+      code: "network_error",
+      retryable: false,
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(new Headers(lastCall(fetch)[1].headers).has("idempotency-key")).toBe(false)
+  })
+
   it.each([undefined, false])(
     "accepts 202 without resubmitting and omits provenance for %s",
     async (flag) => {

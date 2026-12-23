@@ -12,6 +12,7 @@ import type { RateLimitInfo } from "./types.js"
  * @internal
  */
 type _TalonicErrorInit = {
+  retryAfterSeconds?: number
   code: string
   message: string
   status: number
@@ -39,8 +40,11 @@ export class TalonicError extends Error {
   readonly status: number
   readonly retryable: boolean
   readonly requestId?: string
+  /** Server-requested delay in seconds. Long delays are left to the caller. */
+  readonly retryAfterSeconds?: number
 
   constructor(init: {
+    retryAfterSeconds?: number
     code: string
     message: string
     status: number
@@ -53,6 +57,7 @@ export class TalonicError extends Error {
     this.status = init.status
     this.retryable = init.retryable
     this.requestId = init.requestId
+    this.retryAfterSeconds = init.retryAfterSeconds
   }
 }
 
@@ -100,7 +105,6 @@ export class TalonicNotFoundError extends TalonicError {
  * @public
  */
 export class TalonicValidationError extends TalonicError {
-  readonly retryAfterSeconds?: number
   readonly documentId?: string
   constructor(init: {
     documentId?: string
@@ -113,15 +117,12 @@ export class TalonicValidationError extends TalonicError {
   }) {
     super(init)
     this.name = "TalonicValidationError"
-    this.retryAfterSeconds = init.retryAfterSeconds
     this.documentId = init.documentId
   }
 }
 
 /**
- * 429 rate-limited. The SDK retries automatically, respecting the
- * `X-RateLimit-Reset` header. This error is thrown only after retries
- * are exhausted.
+ * 429 rate-limited. Check `retryAfterSeconds` first, then `rateLimit.resetAt`.
  *
  * @public
  */
@@ -131,6 +132,7 @@ export class TalonicRateLimitError extends TalonicError {
 
   constructor(
     init: {
+      retryAfterSeconds?: number
       code: string
       message: string
       status: number
@@ -146,13 +148,11 @@ export class TalonicRateLimitError extends TalonicError {
 
 /**
  * 500 internal_error or 503 service_unavailable, plus 502 and 504 from
- * upstream infrastructure. These are retryable; this error is thrown
- * only after retries are exhausted.
+ * upstream infrastructure. Check `retryable` before considering another attempt.
  *
  * @public
  */
 export class TalonicServerError extends TalonicError {
-  readonly retryAfterSeconds?: number
   constructor(init: {
     retryAfterSeconds?: number
     code: string
@@ -163,23 +163,22 @@ export class TalonicServerError extends TalonicError {
   }) {
     super(init)
     this.name = "TalonicServerError"
-    this.retryAfterSeconds = init.retryAfterSeconds
   }
 }
 
 /**
  * The request failed before a response was received. Includes DNS
- * failures, TCP resets, and unreachable hosts. Retried automatically.
+ * failures, TCP resets, and unreachable hosts. An upload may already have arrived.
  *
  * @public
  */
 export class TalonicNetworkError extends TalonicError {
-  constructor(init: { message: string; cause?: unknown }) {
+  constructor(init: { message: string; cause?: unknown; retryable?: boolean }) {
     super({
       code: "network_error",
       message: init.message,
       status: 0,
-      retryable: true,
+      retryable: init.retryable ?? true,
     })
     this.name = "TalonicNetworkError"
     if (init.cause !== undefined) {
@@ -190,7 +189,7 @@ export class TalonicNetworkError extends TalonicError {
 
 /**
  * The request did not complete within the configured timeout.
- * Retried automatically.
+ * Check whether an upload has already been processed before resubmitting.
  *
  * @public
  */
@@ -198,16 +197,35 @@ export class TalonicTimeoutError extends TalonicError {
   /** Configured timeout in milliseconds. */
   readonly timeoutMs: number
 
-  constructor(init: { message: string; timeoutMs: number }) {
+  constructor(init: { message: string; timeoutMs: number; retryable?: boolean }) {
     super({
       code: "timeout",
       message: init.message,
       status: 0,
-      retryable: true,
+      retryable: init.retryable ?? true,
     })
     this.name = "TalonicTimeoutError"
     this.timeoutMs = init.timeoutMs
   }
+}
+
+/** Maximum for any one server-directed sleep, in seconds. @internal */
+export const MAX_RETRY_WAIT_SECONDS = 60
+
+// Retry-After is a delay in seconds or an HTTP date (RFC 9110 §10.2.3).
+// Never let Date.parse interpret an invalid number like "-1" as a calendar date.
+function retryAfterSeconds(raw: unknown): number | undefined {
+  if (typeof raw === "number") return Number.isFinite(raw) && raw >= 0 ? raw : undefined
+  if (typeof raw !== "string") return undefined
+  const value = raw.trim()
+  if (/^\d+(?:\.\d+)?$/.test(value)) {
+    const seconds = Number(value)
+    return Number.isFinite(seconds) ? seconds : undefined
+  }
+  const asctime = /^[a-z]{3} [a-z]{3} {1,2}\d{1,2} \d\d:\d\d:\d\d \d{4}$/i.test(value)
+  if (!asctime && !/^[a-z]{3,9}, .+ \d\d:\d\d:\d\d GMT$/i.test(value)) return undefined
+  const timestamp = Date.parse(asctime ? value + " GMT" : value)
+  return Number.isFinite(timestamp) ? Math.max(0, (timestamp - Date.now()) / 1000) : undefined
 }
 
 /**
@@ -229,7 +247,8 @@ export class TalonicTimeoutError extends TalonicError {
 export function errorFromResponse(input: {
   status: number
   body: unknown
-  keyedExtract?: boolean
+  extract?: "keyed" | "unkeyed"
+  requestId?: string
   retryAfter?: string | null
   rateLimit?: RateLimitInfo | null
 }): TalonicError {
@@ -241,7 +260,14 @@ export function errorFromResponse(input: {
     document_id?: unknown
     request_id?: unknown
     retry_after_seconds?: unknown
+    retryable?: unknown
   } | null
+  const wait = retryAfterSeconds(input.retryAfter)
+  const nested = details?.error as { retryable?: unknown } | null
+  const refused = details?.retryable === false || nested?.retryable === false
+  const requestId =
+    parsed?.requestId ??
+    (typeof details?.request_id === "string" ? details.request_id : input.requestId)
   const unavailable = "idempotent_result_unavailable"
   if (status === 409 && (details?.error === unavailable || parsed?.code === unavailable)) {
     return new TalonicValidationError({
@@ -249,7 +275,7 @@ export function errorFromResponse(input: {
       status,
       retryable: false,
       message: typeof details?.message === "string" ? details.message : "Stored result unavailable",
-      requestId: typeof details?.request_id === "string" ? details.request_id : parsed?.requestId,
+      requestId,
       documentId: typeof details?.document_id === "string" ? details.document_id : undefined,
     })
   }
@@ -257,15 +283,12 @@ export function errorFromResponse(input: {
   const down = "idempotency_unavailable"
   const wireCode = parsed?.code ?? details?.error
   if ((status === 409 && wireCode === busy) || (status === 503 && wireCode === down)) {
-    const seconds = Number(input.retryAfter ?? details?.retry_after_seconds)
-    const delay = Number.isFinite(seconds) && seconds > 0 ? seconds : 2
+    const delay = wait ?? retryAfterSeconds(details?.retry_after_seconds) ?? 2
     const ErrorType = status === 503 ? TalonicServerError : TalonicValidationError
     return new ErrorType({
       code: wireCode,
       status,
-      requestId:
-        parsed?.requestId ??
-        (typeof details?.request_id === "string" ? details.request_id : undefined),
+      requestId,
       message:
         parsed?.message ??
         (typeof details?.message === "string"
@@ -273,16 +296,28 @@ export function errorFromResponse(input: {
           : status === 503
             ? "Idempotency check unavailable"
             : "Extraction in progress"),
-      retryable: !!input.keyedExtract && parsed?.retryable !== false && delay <= 60,
+      retryable: input.extract === "keyed" && !refused && delay <= MAX_RETRY_WAIT_SECONDS,
       retryAfterSeconds: delay,
     })
   }
   const code = parsed?.code ?? defaultCodeForStatus(status)
   const message = parsed?.message ?? `HTTP ${status}`
-  const requestId = parsed?.requestId
-  const retryable = parsed?.retryable ?? defaultRetryableForStatus(status)
+  const reset = status === 429 && rateLimit ? (rateLimit.resetAt.getTime() - Date.now()) / 1000 : 0
+  // Only an admission refusal is safe to repeat without an extraction key.
+  const retryable =
+    !refused &&
+    (input.extract !== "unkeyed" || status === 429) &&
+    (wait ?? reset) <= MAX_RETRY_WAIT_SECONDS &&
+    (parsed?.retryable ?? defaultRetryableForStatus(status))
 
-  const init: _TalonicErrorInit = { code, message, status, retryable, requestId }
+  const init: _TalonicErrorInit = {
+    code,
+    message,
+    status,
+    retryable,
+    requestId,
+    retryAfterSeconds: wait,
+  }
 
   if (status === 401 || status === 403) return new TalonicAuthError(init)
   if (status === 404) return new TalonicNotFoundError(init)

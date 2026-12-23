@@ -73,7 +73,7 @@ export interface ExtractParams {
   include_markdown?: boolean
   /** Request field evidence when available. */
   include_provenance?: boolean
-  /** Reuse the same key only for retries of the same request (maximum 64 characters). */
+  /** Set on the first attempt for safe retries. Reuse only for the same request (maximum 64 characters). */
   idempotency_key?: string
   /** Additional extraction options forwarded to the API. */
   options?: ExtractOptions

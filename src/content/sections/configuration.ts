@@ -164,11 +164,11 @@ const devClient = new Talonic({
     title: "Retries & Backoff",
     seoTitle: "Retries and Backoff — Talonic Node SDK Reliability Guide",
     description:
-      "How the Talonic SDK retries 429s, 5xx responses, network errors, and timeouts with exponential backoff, jitter, and X-RateLimit-Reset-aware wait times.",
+      "How the Node SDK handles rate limits, timeouts and safe retries for document extraction.",
     content: [
       {
         type: "paragraph",
-        text: "The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. The default backoff is exponential with jitter, capped at 16 seconds. Busy extraction requests follow the server delay described below.",
+        text: "The SDK normally retries rate limits, temporary server failures, network errors and timeouts up to `maxRetries` times. Extraction has stricter rules. Without an `idempotency_key`, the SDK only retries an eligible 429 response. After a lost response the server may already have the document.",
       },
       {
         type: "paragraph",
@@ -197,21 +197,20 @@ const talonic = new Talonic({
 })
 
 try {
-  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })
+  await talonic.documents.list()
 } catch (err) {
   if (err instanceof TalonicServerError) {
-    // Inspect the server delay if the idempotency check was unavailable
+    // A server error may include a requested delay.
     console.error(err.code, err.requestId, err.retryAfterSeconds)
   }
   if (err instanceof TalonicRateLimitError) {
-    // Thrown after retries exhausted; check when the rate limit resets
-    console.error(\`Rate limited. Resets at: \${err.rateLimit.resetAt}\`)
+    console.error(err.code, err.retryAfterSeconds, err.rateLimit.resetAt)
   }
 }`,
       },
       {
         type: "paragraph",
-        text: "For `429` rate-limit responses specifically, the SDK reads the `X-RateLimit-Reset` header and waits until the reset timestamp (plus a 100ms buffer) rather than using exponential backoff. If the reset window exceeds 60 seconds, the SDK falls back to standard backoff instead of blocking indefinitely. This means rate-limit retries are usually faster than exponential backoff because the SDK waits exactly the right amount of time rather than guessing.",
+        text: "An explicit `Retry-After` takes precedence. The SDK reads seconds or an HTTP date. For a 429 without a usable delay, it checks `X-RateLimit-Reset` and adds up to 100 ms of buffer. If the requested wait exceeds 60 seconds, the call fails immediately. Inspect `retryAfterSeconds` or the rate limit’s `resetAt` before deciding when to resume.",
       },
       {
         type: "code",
@@ -240,34 +239,33 @@ try {
       {
         type: "code",
         language: "typescript",
-        title: "Custom retry logic on top of SDK retries",
-        code: `import { Talonic, TalonicRateLimitError, TalonicError } from '@talonic/node'
+        title: "Keep one key for the same extraction",
+        code: `import { Talonic, TalonicError } from '@talonic/node'
 
-// For critical pipelines, add your own retry layer on top
-async function extractWithFallback(talonic: Talonic, params: Parameters<Talonic['extract']>[0]) {
+// Save a distinct operation key for each new request before calling this function.
+// Reuse that key only for the same input and options.
+async function readInvoice(client: Talonic, path: string, operationKey: string) {
   try {
-    return await talonic.extract(params)
-  } catch (err) {
-    if (err instanceof TalonicRateLimitError) {
-      // SDK retries are exhausted — wait for the rate limit reset and try once more
-      const waitMs = err.rateLimit.resetAt.getTime() - Date.now()
-      if (waitMs > 0 && waitMs < 120_000) {
-        console.log(\`Rate limited. Waiting \${Math.ceil(waitMs / 1000)}s for reset...\`)
-        await new Promise(r => setTimeout(r, waitMs + 100))
-        return await talonic.extract(params)
-      }
+    return await client.extract({
+      file_path: path,
+      schema_id: 'sch_abc123',
+      idempotency_key: operationKey,
+    })
+  } catch (error) {
+    if (error instanceof TalonicError) {
+      console.error(error.code, error.requestId, error.retryAfterSeconds)
     }
-    throw err
+    throw error
   }
 }`,
       },
       {
         type: "paragraph",
-        text: "The transport layer handles `TalonicTimeoutError` and `TalonicNetworkError` as retryable by default. Timeout errors are raised when a request exceeds the configured `timeout` milliseconds (default 60s). Network errors cover DNS failures, TCP resets, and unreachable hosts. Both carry `status: 0` because no HTTP response was received. After all retries are exhausted, the last error is thrown with `retryable: true` still set, so your application code can decide whether to queue the request for later processing.",
+        text: "A status of 0 on a timeout or network error means the client did not receive a usable response. Check the existing document or extraction before uploading again. For automatic retries, supply the key on the first attempt.",
       },
       {
         type: "callout",
-        text: "Rate limit retries respect the `X-RateLimit-Reset` header from the API, so the SDK waits the exact right amount of time before retrying a 429.",
+        text: "The 60-second limit applies to each server-requested wait. The overall request can take longer. Set `maxRetries: 0` to handle every retry yourself.",
       },
     ],
     related: [
@@ -278,12 +276,12 @@ async function extractWithFallback(talonic: Talonic, params: Parameters<Talonic[
       {
         question: "Does the Talonic SDK retry failed requests?",
         answer:
-          "Yes. The SDK retries transient server and network errors, rate limits and timeouts up to maxRetries times (default 3). A keyed extraction can also retry a busy 409 response. Other conflicts, authentication failures and invalid input are returned immediately.",
+          "Yes. By default the SDK can retry up to three times. Without a key, extract() only retries an eligible 429. Set maxRetries to 0 to disable retries.",
       },
       {
         question: "What is the maximum backoff time between retries?",
         answer:
-          "The exponential backoff caps at 16 seconds. For 429 rate-limit errors, the SDK instead waits until the server-provided reset timestamp (plus 100ms buffer), up to a maximum of 60 seconds. If the reset window exceeds 60 seconds, standard backoff is used instead.",
+          "Exponential backoff grows to 16 seconds plus up to 250 ms of jitter. A server-directed wait may last up to 60 seconds. A longer delay raises an error immediately.",
       },
       {
         question: "Can the API override the SDK's retry behavior?",
@@ -298,7 +296,7 @@ async function extractWithFallback(talonic: Talonic, params: Parameters<Talonic[
       {
         question: "Are timeout and network errors retried?",
         answer:
-          "Yes. Both TalonicTimeoutError and TalonicNetworkError are marked retryable: true and are retried up to maxRetries times. They carry status: 0 because no HTTP response was received. They are only thrown to your code after all retry attempts are exhausted.",
+          "Usually. An extraction without an idempotency key stops after a timeout or network failure because the upload may already have reached the server.",
       },
     ],
     mentions: ["retry", "backoff", "rate limit", "429"],

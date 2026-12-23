@@ -1137,27 +1137,27 @@
         "type": "code",
         "language": "typescript",
         "title": "Available error classes",
-        "code": "import {\n  TalonicError,           // base class — catches all SDK errors\n  TalonicAuthError,       // 401, 403 — invalid key or insufficient permissions\n  TalonicNotFoundError,   // 404 — resource does not exist\n  TalonicValidationError, // 400, 409, 413, 422 — bad input, conflict, file too large\n  TalonicRateLimitError,  // 429 — rate limited (after retries exhausted)\n  TalonicServerError,     // 500, 502, 503, 504 — server error (after retries exhausted)\n  TalonicNetworkError,    // DNS / TCP failures — status: 0, code: 'network_error'\n  TalonicTimeoutError,    // request exceeded configured timeout — status: 0, code: 'timeout'\n} from '@talonic/node'"
+        "code": "import {\n  TalonicError,           // base class — catches all SDK errors\n  TalonicAuthError,       // 401, 403 — invalid key or insufficient permissions\n  TalonicNotFoundError,   // 404 — resource does not exist\n  TalonicValidationError, // 400, 409, 413, 422 — bad input, conflict, file too large\n  TalonicRateLimitError,  // 429 — rate limited\n  TalonicServerError,     // 500, 502, 503, 504 — server error\n  TalonicNetworkError,    // DNS / TCP failures — status: 0, code: 'network_error'\n  TalonicTimeoutError,    // request exceeded configured timeout — status: 0, code: 'timeout'\n} from '@talonic/node'"
       },
       {
         "type": "paragraph",
-        "text": "Each error class maps to a specific failure category. **TalonicAuthError** covers authentication and permission failures (401, 403). **TalonicValidationError** covers request rejections like bad input, conflicts, oversized files, or unprocessable entities (400, 409, 413, 422). **TalonicRateLimitError** and **TalonicServerError** are only thrown after all retries are exhausted."
+        "text": "Each error class maps to a specific failure category. **TalonicAuthError** covers authentication and permission failures (401, 403). **TalonicValidationError** covers request rejections like bad input, conflicts, oversized files, or unprocessable entities (400, 409, 413, 422). **TalonicRateLimitError** and **TalonicServerError** can reach the caller on the first failure if the server forbids another attempt, the delay exceeds 60 seconds or replay is unsafe."
       },
       {
         "type": "code",
         "language": "typescript",
         "title": "Error class properties",
-        "code": "// Every TalonicError subclass carries these properties:\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_invalid' })\n} catch (err) {\n  if (err instanceof TalonicError) {\n    err.code       // 'invalid_schema' — machine-readable error code\n    err.status     // 422 — HTTP status (0 for network/timeout)\n    err.message    // 'Schema sch_invalid not found' — human-readable\n    err.retryable  // false — was this error retried?\n    err.requestId  // 'req_abc123' — server trace ID (undefined for transport errors)\n    err.name       // 'TalonicValidationError' — class name\n  }\n}"
+        "code": "// Every TalonicError subclass carries these properties:\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_invalid' })\n} catch (err) {\n  if (err instanceof TalonicError) {\n    err.code       // 'invalid_schema' — machine-readable error code\n    err.status     // 422 — HTTP status (0 for network/timeout)\n    err.message    // 'Schema sch_invalid not found' — human-readable\n    err.retryable  // false for a rejected request\n    err.requestId  // 'req_abc123' — server trace ID (undefined for transport errors)\n    err.name       // 'TalonicValidationError' — class name\n  }\n}"
       },
       {
         "type": "paragraph",
-        "text": "**TalonicNetworkError** and **TalonicTimeoutError** represent transport-level failures that never reached the server. Both carry `status: 0` and are retried automatically. The `code` property is set to `\"network_error\"` or `\"timeout\"` respectively, and `retryable` is always `true`. `TalonicNetworkError` preserves the original error as `cause` for debugging DNS failures, TCP resets, and unreachable hosts. `TalonicTimeoutError` includes a `timeoutMs` property with the configured timeout value that was exceeded."
+        "text": "A **TalonicNetworkError** or **TalonicTimeoutError** with `status: 0` means the client did not receive a usable response. The server may have accepted the request. An extraction without an idempotency key stops here to avoid a duplicate upload."
       },
       {
         "type": "code",
         "language": "typescript",
         "title": "Transport-level error details",
-        "code": "import { TalonicNetworkError, TalonicTimeoutError, TalonicRateLimitError } from '@talonic/node'\n\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })\n} catch (err) {\n  if (err instanceof TalonicTimeoutError) {\n    console.error(`Request timed out after ${err.timeoutMs}ms`)\n    // err.status === 0, err.code === 'timeout', err.retryable === true\n  }\n\n  if (err instanceof TalonicNetworkError) {\n    console.error(`Network failure: ${err.message}`)\n    console.error(`Original error: ${err.cause}`) // underlying DNS/TCP error\n    // err.status === 0, err.code === 'network_error', err.retryable === true\n  }\n\n  if (err instanceof TalonicRateLimitError) {\n    console.error(`Rate limited. Limit: ${err.rateLimit.limit}, remaining: ${err.rateLimit.remaining}`)\n    console.error(`Resets at: ${err.rateLimit.resetAt.toISOString()}`)\n    // err.rateLimit provides { limit, remaining, resetAt } from response headers\n  }\n}"
+        "code": "import { TalonicNetworkError, TalonicTimeoutError, TalonicRateLimitError } from '@talonic/node'\n\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })\n} catch (err) {\n  if (err instanceof TalonicTimeoutError) {\n    console.error(`Request timed out after ${err.timeoutMs}ms`)\n    // This upload has no key. Check its status before trying again.\n  }\n\n  if (err instanceof TalonicNetworkError) {\n    console.error(`Network failure: ${err.message}`)\n    console.error(`Original error: ${err.cause}`) // underlying DNS/TCP error\n    // A lost response can leave the document processing on the server.\n  }\n\n  if (err instanceof TalonicRateLimitError) {\n    console.error(`Rate limited. Limit: ${err.rateLimit.limit}, remaining: ${err.rateLimit.remaining}`)\n    console.error(err.retryAfterSeconds, err.rateLimit.resetAt)\n    // err.rateLimit provides { limit, remaining, resetAt } from response headers\n  }\n}"
       },
       {
         "type": "paragraph",
@@ -1193,7 +1193,7 @@
       },
       {
         "question": "Are TalonicNetworkError and TalonicTimeoutError retried automatically?",
-        "answer": "Yes. Both are marked retryable: true and the SDK retries them up to maxRetries times with exponential backoff. They are only thrown after all retry attempts are exhausted."
+        "answer": "Normally, up to maxRetries times. Without an idempotency key the SDK stops immediately on these errors during extraction. Look up the existing work before sending the file again."
       },
       {
         "question": "What client-side validation errors does the SDK throw?",
@@ -1201,7 +1201,7 @@
       },
       {
         "question": "How does TalonicRateLimitError differ from other error classes?",
-        "answer": "TalonicRateLimitError uniquely carries a rateLimit property with limit (max requests per window), remaining (requests left), and resetAt (Date when the window resets). This data comes from the X-RateLimit-* response headers and is useful for scheduling manual retries or implementing backpressure in your application."
+        "answer": "On a 429, check retryAfterSeconds for the requested delay and rateLimit for the limit, remaining count and reset time. Without rate headers, the fallback counts are zero and the reset time is the Unix epoch."
       }
     ],
     "mentions": [
@@ -1215,11 +1215,11 @@
     "parentSlug": "sdk-errors",
     "title": "Retries",
     "seoTitle": "Retries and Backoff — Talonic Node SDK Reliability Guide",
-    "description": "How the Talonic SDK retries 429s, 5xx responses, network errors, and timeouts with exponential backoff, jitter, and X-RateLimit-Reset-aware wait times.",
+    "description": "How the Node SDK handles rate limits, timeouts and safe retries for document extraction.",
     "content": [
       {
         "type": "paragraph",
-        "text": "The SDK retries automatically on `429` (respecting `X-RateLimit-Reset`), `500`, `502`, `503`, `504`, network errors, and timeouts. The default backoff is exponential with jitter, capped at 16 seconds. Busy extraction requests follow the server delay described below."
+        "text": "The SDK normally retries rate limits, temporary server failures, network errors and timeouts up to `maxRetries` times. Extraction has stricter rules. Without an `idempotency_key`, the SDK only retries an eligible 429 response. After a lost response the server may already have the document."
       },
       {
         "type": "paragraph",
@@ -1233,11 +1233,11 @@
         "type": "code",
         "language": "typescript",
         "title": "Retry behavior in practice",
-        "code": "import { Talonic, TalonicServerError, TalonicRateLimitError } from '@talonic/node'\n\n// Default: 3 retries with exponential backoff\n// Attempt 0: immediate request\n// Attempt 1: wait ~1.0-1.25s, then retry\n// Attempt 2: wait ~2.0-2.25s, then retry\n// Attempt 3: wait ~4.0-4.25s, then retry\n// If all fail, throws the last error\n\nconst talonic = new Talonic({\n  apiKey: process.env.TALONIC_API_KEY!,\n  maxRetries: 3, // default\n})\n\ntry {\n  await talonic.extract({ file_path: './doc.pdf', schema_id: 'sch_abc123' })\n} catch (err) {\n  if (err instanceof TalonicServerError) {\n    // Inspect the server delay if the idempotency check was unavailable\n    console.error(err.code, err.requestId, err.retryAfterSeconds)\n  }\n  if (err instanceof TalonicRateLimitError) {\n    // Thrown after retries exhausted; check when the rate limit resets\n    console.error(`Rate limited. Resets at: ${err.rateLimit.resetAt}`)\n  }\n}"
+        "code": "import { Talonic, TalonicServerError, TalonicRateLimitError } from '@talonic/node'\n\n// Default: 3 retries with exponential backoff\n// Attempt 0: immediate request\n// Attempt 1: wait ~1.0-1.25s, then retry\n// Attempt 2: wait ~2.0-2.25s, then retry\n// Attempt 3: wait ~4.0-4.25s, then retry\n// If all fail, throws the last error\n\nconst talonic = new Talonic({\n  apiKey: process.env.TALONIC_API_KEY!,\n  maxRetries: 3, // default\n})\n\ntry {\n  await talonic.documents.list()\n} catch (err) {\n  if (err instanceof TalonicServerError) {\n    // A server error may include a requested delay.\n    console.error(err.code, err.requestId, err.retryAfterSeconds)\n  }\n  if (err instanceof TalonicRateLimitError) {\n    console.error(err.code, err.retryAfterSeconds, err.rateLimit.resetAt)\n  }\n}"
       },
       {
         "type": "paragraph",
-        "text": "For `429` rate-limit responses specifically, the SDK reads the `X-RateLimit-Reset` header and waits until the reset timestamp (plus a 100ms buffer) rather than using exponential backoff. If the reset window exceeds 60 seconds, the SDK falls back to standard backoff instead of blocking indefinitely. This means rate-limit retries are usually faster than exponential backoff because the SDK waits exactly the right amount of time rather than guessing."
+        "text": "An explicit `Retry-After` takes precedence. The SDK reads seconds or an HTTP date. For a 429 without a usable delay, it checks `X-RateLimit-Reset` and adds up to 100 ms of buffer. If the requested wait exceeds 60 seconds, the call fails immediately. Inspect `retryAfterSeconds` or the rate limit’s `resetAt` before deciding when to resume."
       },
       {
         "type": "code",
@@ -1252,16 +1252,16 @@
       {
         "type": "code",
         "language": "typescript",
-        "title": "Custom retry logic on top of SDK retries",
-        "code": "import { Talonic, TalonicRateLimitError, TalonicError } from '@talonic/node'\n\n// For critical pipelines, add your own retry layer on top\nasync function extractWithFallback(talonic: Talonic, params: Parameters<Talonic['extract']>[0]) {\n  try {\n    return await talonic.extract(params)\n  } catch (err) {\n    if (err instanceof TalonicRateLimitError) {\n      // SDK retries are exhausted — wait for the rate limit reset and try once more\n      const waitMs = err.rateLimit.resetAt.getTime() - Date.now()\n      if (waitMs > 0 && waitMs < 120_000) {\n        console.log(`Rate limited. Waiting ${Math.ceil(waitMs / 1000)}s for reset...`)\n        await new Promise(r => setTimeout(r, waitMs + 100))\n        return await talonic.extract(params)\n      }\n    }\n    throw err\n  }\n}"
+        "title": "Keep one key for the same extraction",
+        "code": "import { Talonic, TalonicError } from '@talonic/node'\n\n// Save a distinct operation key for each new request before calling this function.\n// Reuse that key only for the same input and options.\nasync function readInvoice(client: Talonic, path: string, operationKey: string) {\n  try {\n    return await client.extract({\n      file_path: path,\n      schema_id: 'sch_abc123',\n      idempotency_key: operationKey,\n    })\n  } catch (error) {\n    if (error instanceof TalonicError) {\n      console.error(error.code, error.requestId, error.retryAfterSeconds)\n    }\n    throw error\n  }\n}"
       },
       {
         "type": "paragraph",
-        "text": "The transport layer handles `TalonicTimeoutError` and `TalonicNetworkError` as retryable by default. Timeout errors are raised when a request exceeds the configured `timeout` milliseconds (default 60s). Network errors cover DNS failures, TCP resets, and unreachable hosts. Both carry `status: 0` because no HTTP response was received. After all retries are exhausted, the last error is thrown with `retryable: true` still set, so your application code can decide whether to queue the request for later processing."
+        "text": "A status of 0 on a timeout or network error means the client did not receive a usable response. Check the existing document or extraction before uploading again. For automatic retries, supply the key on the first attempt."
       },
       {
         "type": "callout",
-        "text": "Rate limit retries respect the `X-RateLimit-Reset` header from the API, so the SDK waits the exact right amount of time before retrying a 429."
+        "text": "The 60-second limit applies to each server-requested wait. The overall request can take longer. Set `maxRetries: 0` to handle every retry yourself."
       }
     ],
     "related": [
@@ -1277,11 +1277,11 @@
     "faq": [
       {
         "question": "Does the Talonic SDK retry failed requests?",
-        "answer": "Yes. The SDK retries transient server and network errors, rate limits and timeouts up to maxRetries times (default 3). A keyed extraction can also retry a busy 409 response. Other conflicts, authentication failures and invalid input are returned immediately."
+        "answer": "Yes. By default the SDK can retry up to three times. Without a key, extract() only retries an eligible 429. Set maxRetries to 0 to disable retries."
       },
       {
         "question": "What is the maximum backoff time between retries?",
-        "answer": "The exponential backoff caps at 16 seconds. For 429 rate-limit errors, the SDK instead waits until the server-provided reset timestamp (plus 100ms buffer), up to a maximum of 60 seconds. If the reset window exceeds 60 seconds, standard backoff is used instead."
+        "answer": "Exponential backoff grows to 16 seconds plus up to 250 ms of jitter. A server-directed wait may last up to 60 seconds. A longer delay raises an error immediately."
       },
       {
         "question": "Can the API override the SDK's retry behavior?",
@@ -1293,7 +1293,7 @@
       },
       {
         "question": "Are timeout and network errors retried?",
-        "answer": "Yes. Both TalonicTimeoutError and TalonicNetworkError are marked retryable: true and are retried up to maxRetries times. They carry status: 0 because no HTTP response was received. They are only thrown to your code after all retry attempts are exhausted."
+        "answer": "Usually. An extraction without an idempotency key stops after a timeout or network failure because the upload may already have reached the server."
       }
     ],
     "mentions": [

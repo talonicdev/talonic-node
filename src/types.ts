@@ -27,6 +27,8 @@ export interface TalonicConfig {
    * (429 rate-limited, 500 internal_error, 503 service_unavailable,
    * network errors, timeouts).
    *
+   * An extraction without an idempotency key only retries eligible 429 responses.
+   * The SDK leaves individual server-requested waits above 60 seconds to the caller.
    * Default: 3. Set to 0 to disable retries.
    */
   maxRetries?: number
