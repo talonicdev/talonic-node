@@ -2,6 +2,8 @@
 
 Extract structured data from invoices and other documents with the official Talonic Node.js SDK. Define a JSON Schema, handle pending responses and check the page behind an amount.
 
+**Working with CSV exports that are already structured?** The separate [local CSV example](https://github.com/talonicdev/talonic-mcp/blob/main/examples/replay-check/import.md) compares two exports by ID and cites changes. It works without a workspace or an upload. For a local Python project, [call a saved check from Node](https://github.com/talonicdev/.github/tree/dc3db6a8e2d296d77ed9c3782e99ad66dbe55ac7/examples/local-check) and verify the result after a change.
+
 For a connected agent, see [Talonic MCP](https://github.com/talonicdev/talonic-mcp). For Python, see [talonic on PyPI](https://pypi.org/project/talonic/).
 
 ## Verify a public MCP answer without an API key
