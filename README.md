@@ -101,7 +101,7 @@ On a supported version, add `include_provenance: true` to the extraction request
 await talonic.extract({ ... })
 
 // Documents
-await talonic.documents.list({ per_page: 50 })
+await talonic.documents.list({ limit: 50 })
 await talonic.documents.get(id)
 await talonic.documents.getMarkdown(id)
 await talonic.documents.reExtract(id)
@@ -128,6 +128,11 @@ await talonic.jobs.get(id)
 await talonic.jobs.getResults(id)
 await talonic.jobs.cancel(id)
 
+// Webhook tests and receipts (candidate routes, see below)
+await talonic.webhooks.test(id, { idempotency_key })
+await talonic.webhooks.deliveries(id, { limit: 20 })
+await talonic.webhooks.delivery(id, deliveryId)
+
 // Credits
 await talonic.credits.getBalance()
 // returns { balance_credits, balance_eur, burn_rate_30d_credits,
@@ -136,13 +141,49 @@ await talonic.credits.getBalance()
 
 Per-call cost is also surfaced on the `extract` response under `result.cost` (`costCredits`, `costEur`, `balanceCredits`, `cellsResolvedRegistry`, `cellsResolvedAi`), parsed from the `X-Talonic-Cost-*` and `X-Talonic-Balance-*` response headers. `null` on calls that do not run through the extract path.
 
+### Read every page
+
+Each `list()` call on documents, extractions or jobs fetches one page. Pass `limit` from 1 to 100 and continue with `pagination.next_cursor` until it is `null`. Keep the same filters and order between pages.
+
+```ts
+import type { DocumentList } from "@talonic/node"
+
+let cursor: string | undefined
+do {
+  const page: DocumentList = await talonic.documents.list({ status: "completed", limit: 50, cursor })
+  for (const document of page.data) console.log(document.id)
+  cursor = page.pagination.next_cursor ?? undefined
+} while (cursor)
+```
+
+`per_page` is a deprecated alias that the SDK sends as `limit`. Passing different values for both, or combining `cursor` with `page`, throws a `TalonicError` with code `invalid_pagination` before a request is sent.
+
+### Test a webhook
+
+These are candidate routes. They require a matching API server that supports webhook tests and receipts. An older server returns 404.
+
+`webhooks.test()` sends a `webhook.test` event to the registered URL of an active webhook and returns a receipt. A workspace can send 5 tests per 10 minutes.
+
+If the service accepts a test but its reply is empty, malformed or belongs to another webhook, the SDK reports `webhook_test_unconfirmed`. The receiver may already have the event. Keep the same idempotency key when checking again.
+
+```ts
+const receipt = await talonic.webhooks.test(webhookId, { idempotency_key: "endpoint-check-1" })
+const latest = await talonic.webhooks.delivery(webhookId, receipt.delivery_id)
+console.log(latest.status, latest.http_status, latest.failure_reason)
+```
+
+Save the key before the first call. Automatic retries repeat it. If the call still fails, call again with the same key. On status `unknown`, the endpoint may have received the event. Check the endpoint and read the receipt again before starting another test. A new key can send a second event.
+
+Use `webhooks.deliveries()` for the history, with `limit` from 1 to 100 and `cursor` set to `pagination.next_cursor`. Reading receipts needs the events read scope. Sending a test needs the events write scope and the integrations permission.
+
 ## CLI
 
 The package includes the `talonic` command. Run `talonic sample` without a key. Workspace commands require `TALONIC_API_KEY`.
 
 ```bash
 talonic schemas list
-talonic documents list --per-page=20
+talonic documents list --limit=20
+talonic documents list --limit=20 --cursor="$NEXT_CURSOR"   # pagination.next_cursor from the last page
 talonic extract ./invoice.pdf \
   --schema='{"type":"object","properties":{"vendor_name":{"type":"string"},"total_amount":{"type":"number"}},"required":["vendor_name","total_amount"]}'
 talonic --help
@@ -164,7 +205,7 @@ Starting with 0.1.26, a keyed extraction waits for the server delay on a 409 wit
 
 **Avoid duplicate uploads.** Pass `idempotency_key` to `talonic.extract()` on the first attempt. Keep the key and input together for retries. Each new job needs a different key. Without a key, the SDK only retries an eligible 429. If an upload times out, the connection breaks or the server returns a 5xx, check for the original document before submitting another.
 
-For other requests and keyed extractions, the SDK normally retries 429s, temporary server errors, network errors and timeouts. It honors `retryable: false`. An explicit `Retry-After` takes precedence over `X-RateLimit-Reset` on 429. If a requested wait exceeds 60 seconds, the SDK raises immediately. Check `err.retryAfterSeconds` for the requested delay or `err.rateLimit.resetAt` for a rate reset. Otherwise the SDK uses exponential backoff with jitter. Set `maxRetries: 0` to turn off automatic retries.
+For other requests and keyed extractions, the SDK normally retries 429s, temporary server errors, network errors and timeouts. It honors `retryable: false`. An explicit `Retry-After` takes precedence over `X-RateLimit-Reset` on 429. Without a usable header, the SDK reads `retry_after_seconds` from the error body. If a requested wait exceeds 60 seconds, the SDK raises immediately. Check `err.retryAfterSeconds` for the requested delay or `err.rateLimit.resetAt` for a rate reset. Otherwise the SDK uses exponential backoff with jitter. Set `maxRetries: 0` to turn off automatic retries.
 
 ## Rate limits
 

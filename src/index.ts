@@ -104,4 +104,13 @@ export type { PricingCatalog, PricingLine } from "./resources/pricing.js"
 export { Usage } from "./resources/usage.js"
 export type { UsageByFunction, UsageByFunctionLine } from "./resources/usage.js"
 
+export { Webhooks } from "./resources/webhooks.js"
+export type {
+  ListWebhookDeliveriesParams,
+  TestWebhookParams,
+  WebhookDeliveryStatus,
+  WebhookReceipt,
+  WebhookReceiptList,
+} from "./resources/webhooks.js"
+
 export type { Pagination } from "./resources/pagination.js"

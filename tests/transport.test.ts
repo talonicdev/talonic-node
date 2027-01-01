@@ -48,7 +48,7 @@ describe("Transport: successful requests", () => {
       maxRetries: 0,
     })
     await t.request({ method: "GET", path: "/v1/foo" })
-    const init = fetchFn.mock.calls[0][1] as { headers: Record<string, string> }
+    const init = fetchFn.mock.calls[0]?.[1] as { headers: Record<string, string> }
     expect(init.headers["authorization"]).toBe("Bearer tlnc_test")
     expect(init.headers["user-agent"]).toMatch(/^talonic-node\//)
     expect(init.headers["accept"]).toBe("application/json")
@@ -73,10 +73,10 @@ describe("Transport: successful requests", () => {
       maxRetries: 0,
     })
     const result = await t.request({ method: "GET", path: "/v1/foo" })
-    expect(result.rateLimit.limit).toBe(2000)
-    expect(result.rateLimit.remaining).toBe(1847)
-    expect(result.rateLimit.resetAt).toBeInstanceOf(Date)
-    expect(result.rateLimit.resetAt.getTime()).toBe(1726358400 * 1000)
+    expect(result.rateLimit?.limit).toBe(2000)
+    expect(result.rateLimit?.remaining).toBe(1847)
+    expect(result.rateLimit?.resetAt).toBeInstanceOf(Date)
+    expect(result.rateLimit?.resetAt.getTime()).toBe(1726358400 * 1000)
   })
 
   it("parses ISO 8601 rate-limit reset header", async () => {
@@ -98,8 +98,8 @@ describe("Transport: successful requests", () => {
       maxRetries: 0,
     })
     const result = await t.request({ method: "GET", path: "/v1/foo" })
-    expect(result.rateLimit.resetAt).toBeInstanceOf(Date)
-    expect(result.rateLimit.resetAt.toISOString()).toBe("2026-05-04T00:00:00.000Z")
+    expect(result.rateLimit?.resetAt).toBeInstanceOf(Date)
+    expect(result.rateLimit?.resetAt.toISOString()).toBe("2026-05-04T00:00:00.000Z")
   })
 
   it("attaches rateLimit to response data object", async () => {
@@ -193,7 +193,7 @@ describe("Transport: successful requests", () => {
       maxRetries: 0,
     })
     await t.request({ method: "POST", path: "/v1/foo", body: { hello: "world" } })
-    const init = fetchFn.mock.calls[0][1] as { body: unknown; headers: Record<string, string> }
+    const init = fetchFn.mock.calls[0]?.[1] as { body: unknown; headers: Record<string, string> }
     expect(init.body).toBe(JSON.stringify({ hello: "world" }))
     expect(init.headers["content-type"]).toBe("application/json")
   })
@@ -208,7 +208,7 @@ describe("Transport: successful requests", () => {
     const fd = new FormData()
     fd.append("name", "value")
     await t.request({ method: "POST", path: "/v1/foo", body: fd })
-    const init = fetchFn.mock.calls[0][1] as { body: unknown; headers: Record<string, string> }
+    const init = fetchFn.mock.calls[0]?.[1] as { body: unknown; headers: Record<string, string> }
     expect(init.body).toBe(fd)
     expect(init.headers["content-type"]).toBeUndefined()
   })
@@ -225,7 +225,7 @@ describe("Transport: successful requests", () => {
       path: "/v1/foo",
       query: { page: 1, status: "ok", missing: undefined, alsoMissing: null },
     })
-    const url = fetchFn.mock.calls[0][0] as string
+    const url = fetchFn.mock.calls[0]?.[0] as string
     expect(url).toContain("page=1")
     expect(url).toContain("status=ok")
     expect(url).not.toContain("missing")
@@ -240,7 +240,7 @@ describe("Transport: successful requests", () => {
       baseUrl: "https://api.example.com/",
     })
     await t.request({ method: "GET", path: "/v1/foo" })
-    expect(fetchFn.mock.calls[0][0]).toBe("https://api.example.com/v1/foo")
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("https://api.example.com/v1/foo")
   })
 
   it("normalizes paths missing a leading slash", async () => {
@@ -251,7 +251,7 @@ describe("Transport: successful requests", () => {
       baseUrl: "https://api.example.com",
     })
     await t.request({ method: "GET", path: "v1/foo" })
-    expect(fetchFn.mock.calls[0][0]).toBe("https://api.example.com/v1/foo")
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("https://api.example.com/v1/foo")
   })
 })
 
@@ -407,7 +407,10 @@ describe("Transport: retry behavior", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect((await pending).data).toMatchObject({ cached: true })
-    expect(fetchFn.mock.calls[1][1].headers).toEqual(fetchFn.mock.calls[0][1].headers)
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+    const [first, retry] = fetchFn.mock.calls
+    expect(new Headers(first?.[1].headers).get("idempotency-key")).toBe("same")
+    expect(retry?.[1].headers).toEqual(first?.[1].headers)
   })
 
   it.each(["conflict", "idempotency_request_in_progress"])(
@@ -496,6 +499,22 @@ describe("Transport: retry behavior", () => {
     await vi.runAllTimersAsync()
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(await result).toMatchObject({ status: 429, retryable: false, rateLimit: { resetAt } })
+  })
+
+  it.each([
+    { code: "DAILY_LIMIT", message: "Limit reached", retryable: true, retry_after_seconds: 43_200 },
+    { error: { code: "daily_limit", message: "Limit reached", retry_after_seconds: 43_200 } },
+  ])("returns a daily wait immediately when only the body carries it: %j", async (body) => {
+    const fetch = vi.fn().mockImplementation(async () => jsonResponse(body, { status: 429 }))
+    const t = new Transport({ apiKey: "k", fetch })
+    const result = t.request({ method: "GET", path: "/v1/foo" }).catch((e) => e)
+    await vi.runAllTimersAsync()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await result).toMatchObject({
+      name: "TalonicRateLimitError",
+      retryAfterSeconds: 43_200,
+      retryable: false,
+    })
   })
 
   it.each([500, 502, 503, 504])("keeps an unkeyed upload to one attempt on %i", async (status) => {

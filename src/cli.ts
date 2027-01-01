@@ -79,8 +79,9 @@ COMMANDS
   sample                                    Verify a fictional work order online (no key)
   schemas list                              List all saved schemas
   schemas get <id>                          Get a schema by ID
-  documents list [--per-page=N]             List documents
-                 [--status=<status>]
+  documents list [--limit=N]                List one page of documents (N: 1 to 100)
+                 [--cursor=<next_cursor>]   Continue from pagination.next_cursor
+                 [--status=<status>]        --per-page=N is an alias of --limit
   documents get <id>                        Get a document by ID
   extract <file_path> [options]             Extract structured data from a document
 
@@ -102,7 +103,7 @@ ENVIRONMENT
 EXAMPLES
   talonic sample
   talonic schemas list
-  talonic documents list --per-page=10
+  talonic documents list --limit=10
   talonic extract ./invoice.pdf \\
     --schema='{"vendor_name":"string","total_amount":"number"}'
   talonic extract ./contract.pdf --schema-id=sch_abc123
@@ -127,6 +128,20 @@ function parseJsonFlag(label: string, value: unknown): unknown {
     const msg = err instanceof Error ? err.message : String(err)
     throw new Error(`--${label} is not valid JSON: ${msg}`)
   }
+}
+
+/**
+ * Read a page size flag. The API accepts 1 to 100.
+ *
+ * @internal
+ */
+function parsePageSizeFlag(label: string, raw: string | boolean | undefined): number | undefined {
+  if (raw === undefined) return undefined
+  const size = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : 0
+  if (size < 1 || size > 100) {
+    throw new Error(`--${label} requires a whole number from 1 to 100`)
+  }
+  return size
 }
 
 /**
@@ -158,8 +173,18 @@ export async function dispatch(
 
   if (resource === "documents" && action === "list") {
     const params: ListDocumentsParams = {}
-    const perPage = parsed.flags["per-page"]
-    if (typeof perPage === "string") params.per_page = Number.parseInt(perPage, 10)
+    const limit = parsePageSizeFlag("limit", parsed.flags["limit"])
+    if (limit !== undefined) params.limit = limit
+    const perPage = parsePageSizeFlag("per-page", parsed.flags["per-page"])
+    if (perPage !== undefined) params.per_page = perPage
+    const cursor = parsed.flags["cursor"]
+    if (cursor !== undefined) {
+      // An empty cursor would start again at the first page.
+      if (typeof cursor !== "string" || cursor.trim() === "") {
+        throw new Error("--cursor requires a value: --cursor=<next_cursor>")
+      }
+      params.cursor = cursor
+    }
     const status = parsed.flags["status"]
     if (typeof status === "string") {
       params.status = status as ListDocumentsParams["status"]

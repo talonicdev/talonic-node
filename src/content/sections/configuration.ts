@@ -210,7 +210,7 @@ try {
       },
       {
         type: "paragraph",
-        text: "An explicit `Retry-After` takes precedence. The SDK reads seconds or an HTTP date. For a 429 without a usable delay, it checks `X-RateLimit-Reset` and adds up to 100 ms of buffer. If the requested wait exceeds 60 seconds, the call fails immediately. Inspect `retryAfterSeconds` or the rate limit’s `resetAt` before deciding when to resume.",
+        text: "An explicit `Retry-After` takes precedence. The SDK reads seconds or an HTTP date. Without a usable header, it reads `retry_after_seconds` from the error body. For a 429 without a usable delay, it checks `X-RateLimit-Reset` and adds up to 100 ms of buffer. If the requested wait exceeds 60 seconds, the call fails immediately. Inspect `retryAfterSeconds` or the rate limit’s `resetAt` before deciding when to resume.",
       },
       {
         type: "code",

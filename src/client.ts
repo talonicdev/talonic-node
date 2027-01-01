@@ -7,6 +7,7 @@ import { Jobs } from "./resources/jobs.js"
 import { Pricing } from "./resources/pricing.js"
 import { Schemas } from "./resources/schemas.js"
 import { Usage } from "./resources/usage.js"
+import { Webhooks } from "./resources/webhooks.js"
 import type { SearchOptions, SearchResult } from "./resources/search.js"
 import { Transport } from "./transport.js"
 import type { TalonicConfig, WithRateLimit } from "./types.js"
@@ -63,6 +64,9 @@ export class Talonic {
   /** Usage resource. Read per-function credit consumption over a trailing window. */
   readonly usage: Usage
 
+  /** Webhooks resource. Send a test event and read delivery receipts. */
+  readonly webhooks: Webhooks
+
   constructor(config: TalonicConfig) {
     this.#transport = new Transport(config)
     this.fields = new Fields(this.#transport)
@@ -73,6 +77,7 @@ export class Talonic {
     this.credits = new Credits(this.#transport)
     this.pricing = new Pricing(this.#transport)
     this.usage = new Usage(this.#transport)
+    this.webhooks = new Webhooks(this.#transport)
   }
 
   /**

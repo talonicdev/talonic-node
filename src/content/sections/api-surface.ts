@@ -200,7 +200,7 @@ console.log(md.markdown)            // '# Invoice\\n\\nVendor: Acme Corp...'`,
       },
       {
         type: "paragraph",
-        text: "The `list()` method accepts `ListDocumentsParams` with filtering by `source_id`, `status` (`'pending'`, `'processing'`, `'completed'`, `'error'`), date range (`after`, `before` as ISO 8601 strings), and full-text `search` across filenames and extracted content. Pagination uses cursor-based navigation: pass `limit` for page size and `cursor` from a previous response's `pagination.next_cursor` to fetch the next page. The legacy `page` and `per_page` parameters are accepted as aliases but cursor-based is the canonical form. Results include a `pagination` object with `next_cursor` and `has_more`.",
+        text: "The `list()` method accepts `ListDocumentsParams` with filtering by `source_id`, `status` (`'pending'`, `'processing'`, `'completed'`, `'error'`), date range (`after`, `before` as ISO 8601 strings), and full-text `search` across filenames and extracted content. Pagination uses cursor-based navigation: pass `limit` for page size and `cursor` from a previous response's `pagination.next_cursor` to fetch the next page. Each call fetches one page of 1 to 100 documents. Keep the same filters and order until `next_cursor` is `null`. The deprecated `per_page` is sent as `limit`. Different values for both, or `cursor` together with `page`, throw `invalid_pagination` before a request is sent. Results include a `pagination` object with `next_cursor` and `has_more`.",
       },
       {
         type: "paragraph",
@@ -325,7 +325,7 @@ if (requestId) {
       },
       {
         type: "paragraph",
-        text: "The `list()` method accepts `ListExtractionsParams` with optional filters for `document_id`, `schema_id`, and `status` (`'complete'`, `'processing'`, `'failed'`). Pagination uses cursor-based navigation with `cursor` and `limit` parameters. The legacy `page` and `per_page` parameters are accepted for compatibility. Each extraction in the list response includes a compact `confidence_overall` number, while the individual `get()` response includes the full `confidence` object with per-field scores.",
+        text: "The `list()` method accepts `ListExtractionsParams` with optional filters for `document_id`, `schema_id`, and `status` (`'complete'`, `'processing'`, `'failed'`). Pagination uses cursor-based navigation with `cursor` and `limit` parameters. Each call fetches one page. The deprecated `per_page` is sent as `limit`. Different values for both, or `cursor` together with `page`, throw `invalid_pagination` before a request is sent. Each extraction in the list response includes a compact `confidence_overall` number, while the individual `get()` response includes the full `confidence` object with per-field scores.",
       },
       {
         type: "paragraph",
@@ -645,7 +645,7 @@ console.log(\`Retrieved \${partial.data.length} results before cancellation\`)`,
       },
       {
         type: "paragraph",
-        text: "The `list()` method accepts `ListJobsParams` with optional `status` filter, cursor-based pagination (`cursor` and `limit`), and `order` for sorting. The `JobResults` response contains a `data` array where each entry has `document_id`, `document_filename`, and `values` (the extracted field data). This flat structure makes it straightforward to aggregate results across documents for reporting or database insertion.",
+        text: "The `list()` method accepts `ListJobsParams` with optional `status` filter, cursor-based pagination (`cursor` and `limit`), and `order` for sorting. Continue with `pagination.next_cursor` until it is `null`. The deprecated `per_page` is sent as `limit`. Different values for both, or `cursor` together with `page`, throw `invalid_pagination` before a request is sent. The `JobResults` response contains a `data` array where each entry has `document_id`, `document_filename`, and `values` (the extracted field data). This flat structure makes it straightforward to aggregate results across documents for reporting or database insertion.",
       },
       {
         type: "callout",
@@ -684,6 +684,70 @@ console.log(\`Retrieved \${partial.data.length} results before cancellation\`)`,
       },
     ],
     mentions: ["jobs", "batch", "async"],
+  },
+  {
+    slug: "webhooks",
+    parentSlug: "api-surface",
+    title: "Webhooks",
+    seoTitle: "Webhook Tests and Receipts — Talonic Node SDK Reference",
+    description:
+      "Send a test event to a registered webhook with talonic.webhooks, read its delivery receipt and page through the delivery history with the Talonic Node SDK.",
+    content: [
+      {
+        type: "callout",
+        variant: "warning",
+        text: "These are candidate routes. They require a matching API server that supports webhook tests and receipts. An older server returns 404.",
+      },
+      {
+        type: "paragraph",
+        text: "Use `talonic.webhooks` to check that a registered endpoint receives events. A new workspace can test its endpoint before any document is processed. `test()` sends a `webhook.test` event to the registered URL of an active webhook and returns a receipt.",
+      },
+      {
+        type: "code",
+        language: "typescript",
+        title: "Send a test and read its receipt",
+        code: "const webhookId = '3f2b8c1e-5a47-4d09-9b6e-0c1d2e3f4a5b'\n\nconst receipt = await talonic.webhooks.test(webhookId, {\n  idempotency_key: 'endpoint-check-1',\n})\n\nconst latest = await talonic.webhooks.delivery(webhookId, receipt.delivery_id)\nconsole.log(latest.status, latest.http_status, latest.failure_reason)",
+      },
+      {
+        type: "paragraph",
+        text: "Choose the `idempotency_key` before the first call and save it. Keys have 1 to 64 visible ASCII characters without spaces. Automatic retries repeat the same key. If the call still fails, call again with that key. A new key can send a second event.",
+      },
+      {
+        type: "paragraph",
+        text: "A receipt has the status `pending`, `unknown`, `failed` or `delivered`. On `unknown`, the endpoint may have received the event. Check the endpoint and read the receipt again before starting another test. Receipts leave out the destination URL and the event payload.",
+      },
+      {
+        type: "code",
+        language: "typescript",
+        title: "Read the delivery history",
+        code: "import type { WebhookReceiptList } from '@talonic/node'\n\nlet cursor: string | undefined\ndo {\n  const page: WebhookReceiptList = await talonic.webhooks.deliveries(webhookId, { limit: 50, cursor })\n  for (const item of page.data) console.log(item.delivery_id, item.event, item.status)\n  cursor = page.pagination.next_cursor ?? undefined\n} while (cursor)",
+      },
+      {
+        type: "paragraph",
+        text: "`deliveries()` accepts `limit` from 1 to 100 and an opaque `cursor`. The API defaults to 20 receipts per page. Reading receipts needs the events read scope. Sending a test needs the events write scope and the integrations permission. A workspace can send 5 tests per 10 minutes.",
+      },
+      {
+        type: "paragraph",
+        text: "Invalid input throws a `TalonicError` before a request is sent. The codes are `invalid_webhook_id`, `invalid_delivery_id`, `invalid_idempotency_key` and `invalid_pagination`.",
+      },
+    ],
+    related: [
+      { label: "Jobs", slug: "jobs" },
+      { label: "Error Classes", slug: "error-classes" },
+    ],
+    faq: [
+      {
+        question: "How do I retry a webhook test safely?",
+        answer:
+          "Call talonic.webhooks.test() again with the same webhook ID and idempotency_key. A new key can send a second event.",
+      },
+      {
+        question: "What does an unknown delivery status mean?",
+        answer:
+          "The outcome could not be confirmed and the endpoint may have received the event. Check the endpoint and read the receipt again with talonic.webhooks.delivery() before starting another test.",
+      },
+    ],
+    mentions: ["webhooks", "webhook.test", "delivery receipt", "idempotency_key"],
   },
   {
     slug: "credits",

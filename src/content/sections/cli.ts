@@ -42,7 +42,7 @@ talonic extract ./contract.pdf --schema-id=sch_abc123
 talonic schemas list
 
 # List documents with paging and a status filter
-talonic documents list --per-page=20 --status=completed
+talonic documents list --limit=20 --status=completed
 
 # Show help and version
 talonic --help
@@ -65,7 +65,8 @@ talonic schemas get sch_abc123          # get one schema by ID
 
 # Documents
 talonic documents list                  # list documents
-talonic documents list --per-page=10    # page size
+talonic documents list --limit=10       # page size, 1 to 100 (alias: --per-page)
+talonic documents list --limit=10 --cursor="$NEXT_CURSOR"  # continue from pagination.next_cursor
 talonic documents list --status=error   # filter: pending | processing | completed | error
 talonic documents get doc_abc123        # get one document by ID
 

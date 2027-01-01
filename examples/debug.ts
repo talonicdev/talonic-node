@@ -47,7 +47,7 @@ async function rawCall(
   label: string,
   method: string,
   path: string,
-  body?: BodyInit,
+  body?: RequestInit["body"],
   extraHeaders: Record<string, string> = {},
 ): Promise<void> {
   console.log(`\n=== ${label} ===`)
@@ -100,11 +100,11 @@ async function main(): Promise<void> {
   await rawCall("LIST SCHEMAS", "GET", "/v1/schemas")
 
   // 2. List documents (the one that worked).
-  await rawCall("LIST DOCUMENTS", "GET", "/v1/documents?per_page=5")
+  await rawCall("LIST DOCUMENTS", "GET", "/v1/documents?limit=5")
 
   // 3. Try a few alternate schema paths in case the docs and prod diverged.
   await rawCall("LIST SCHEMAS (no v1)", "GET", "/schemas")
-  await rawCall("LIST EXTRACTIONS", "GET", "/v1/extractions?per_page=5")
+  await rawCall("LIST EXTRACTIONS", "GET", "/v1/extractions?limit=5")
 
   // 4. Try extract with no schema (auto-discover).
   if (testFile && existsSync(testFile)) {

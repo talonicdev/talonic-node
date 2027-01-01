@@ -1,6 +1,6 @@
 import type { Transport } from "../transport.js"
 import type { WithRateLimit } from "../types.js"
-import type { Pagination } from "./pagination.js"
+import { listQuery, type Pagination } from "./pagination.js"
 
 /**
  * Asynchronous extraction work tracked by Talonic.
@@ -58,7 +58,9 @@ export interface CreateJobParams {
 /**
  * Filter and pagination options for listing jobs.
  *
- * Uses cursor-based pagination per the OpenAPI spec.
+ * Uses cursor-based pagination per the OpenAPI spec. Each call fetches one
+ * page. `per_page` is sent as `limit`. Different `limit` and `per_page`
+ * values, or `cursor` together with `page`, throw `invalid_pagination`.
  *
  * @public
  */
@@ -66,11 +68,11 @@ export interface ListJobsParams {
   status?: "queued" | "processing" | "completed" | "failed" | "cancelled"
   /** Cursor token from a previous response's `pagination.next_cursor`. */
   cursor?: string
-  /** Page size. */
+  /** Page size, 1 to 100. */
   limit?: number
   /** Sort order. */
   order?: string
-  /** @deprecated Use `cursor` + `limit` instead. */
+  /** @deprecated Use `cursor` + `limit` instead. Page numbers start at 1. */
   page?: number
   /** @deprecated Use `limit` instead. */
   per_page?: number
@@ -118,7 +120,7 @@ export class Jobs {
     const result = await this.#transport.request<JobList>({
       method: "GET",
       path: "/v1/jobs",
-      query: params as Record<string, string | number | boolean | undefined> | undefined,
+      query: listQuery(params),
     })
     return result.data
   }

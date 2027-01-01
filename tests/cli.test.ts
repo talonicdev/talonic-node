@@ -71,9 +71,9 @@ describe("dispatch", () => {
     const { talonic, fetchFn } = makeTalonic({ data: [{ id: "sch_1", name: "X" }] })
     const out = vi.fn()
     await dispatch(talonic, parseArgs(["schemas", "list"]), out)
-    expect(fetchFn.mock.calls[0][0]).toContain("/v1/schemas")
+    expect(fetchFn.mock.calls[0]?.[0]).toContain("/v1/schemas")
     expect(out).toHaveBeenCalledOnce()
-    expect(out.mock.calls[0][0]).toContain("sch_1")
+    expect(out.mock.calls[0]?.[0]).toContain("sch_1")
   })
 
   it("schemas get requires an id", async () => {
@@ -83,17 +83,33 @@ describe("dispatch", () => {
     )
   })
 
-  it("documents list forwards --per-page and --status", async () => {
-    const { talonic, fetchFn } = makeTalonic({ data: [], pagination: {} })
-    await dispatch(
-      talonic,
-      parseArgs(["documents", "list", "--per-page=25", "--status=completed"]),
-      () => {},
-    )
-    const url = fetchFn.mock.calls[0][0] as string
-    expect(url).toContain("per_page=25")
-    expect(url).toContain("status=completed")
-  })
+  it.each(["--limit=25", "--per-page=25"])(
+    "documents list sends %s as limit with the cursor and status",
+    async (pageSize) => {
+      const { talonic, fetchFn } = makeTalonic({ data: [], pagination: {} })
+      await dispatch(
+        talonic,
+        parseArgs(["documents", "list", pageSize, "--cursor=-a+b=", "--status=completed"]),
+        () => {},
+      )
+      const { searchParams } = new URL(fetchFn.mock.calls[0]?.[0] as string)
+      expect(Object.fromEntries(searchParams)).toEqual({
+        limit: "25",
+        cursor: "-a+b=",
+        status: "completed",
+      })
+    },
+  )
+
+  it.each(["--limit=20abc", "--limit=0", "--per-page=101", "--limit", "--cursor", "--cursor="])(
+    "documents list rejects %s before sending",
+    async (flag) => {
+      const { talonic, fetchFn } = makeTalonic()
+      const listing = dispatch(talonic, parseArgs(["documents", "list", flag]), () => {})
+      await expect(listing).rejects.toThrow(/requires a/)
+      expect(fetchFn).not.toHaveBeenCalled()
+    },
+  )
 
   it("extract requires a file path", async () => {
     const { talonic } = makeTalonic()
@@ -123,27 +139,27 @@ describe("run (full glue)", () => {
     const code = await run(["--version"], {}, out)
     expect(code).toBe(0)
     expect(out).toHaveBeenCalledOnce()
-    expect(out.mock.calls[0][0]).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(out.mock.calls[0]?.[0]).toMatch(/^\d+\.\d+\.\d+$/)
   })
 
   it("--help prints help and exits 0", async () => {
     const out = vi.fn()
     const code = await run(["--help"], {}, out)
     expect(code).toBe(0)
-    expect(out.mock.calls[0][0]).toContain("USAGE")
+    expect(out.mock.calls[0]?.[0]).toContain("USAGE")
   })
 
   it("with no args prints help and exits 0", async () => {
     const out = vi.fn()
     const code = await run([], {}, out)
     expect(code).toBe(0)
-    expect(out.mock.calls[0][0]).toContain("USAGE")
+    expect(out.mock.calls[0]?.[0]).toContain("USAGE")
   })
 
   it("missing TALONIC_API_KEY exits 1 with a clear message", async () => {
     const err = vi.fn()
     const code = await run(["schemas", "list"], {}, () => {}, err)
     expect(code).toBe(1)
-    expect(err.mock.calls[0][0]).toMatch(/TALONIC_API_KEY/)
+    expect(err.mock.calls[0]?.[0]).toMatch(/TALONIC_API_KEY/)
   })
 })

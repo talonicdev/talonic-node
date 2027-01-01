@@ -270,7 +270,8 @@ describe("talonic.documents", () => {
     expect(url).toContain("/v1/documents")
     expect(url).toContain("status=completed")
     expect(url).toContain("page=2")
-    expect(url).toContain("per_page=10")
+    expect(url).toContain("limit=10")
+    expect(url).not.toContain("per_page")
     expect(init.method).toBe("GET")
   })
 

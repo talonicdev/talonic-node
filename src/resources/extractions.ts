@@ -2,7 +2,7 @@ import type { FieldEvidence, CompletedExtraction } from "./extract.js"
 import { TalonicError } from "../errors.js"
 import type { Transport } from "../transport.js"
 import type { WithRateLimit } from "../types.js"
-import type { Pagination } from "./pagination.js"
+import { listQuery, type Pagination } from "./pagination.js"
 
 /**
  * The result of applying a schema to a document.
@@ -55,7 +55,9 @@ export interface ExtractionList {
 /**
  * Filter and pagination options for listing extractions.
  *
- * Uses cursor-based pagination per the OpenAPI spec.
+ * Uses cursor-based pagination per the OpenAPI spec. Each call fetches one
+ * page. `per_page` is sent as `limit`. Different `limit` and `per_page`
+ * values, or `cursor` together with `page`, throw `invalid_pagination`.
  *
  * @public
  */
@@ -65,11 +67,11 @@ export interface ListExtractionsParams {
   status?: "complete" | "processing" | "failed"
   /** Cursor token from a previous response's `pagination.next_cursor`. */
   cursor?: string
-  /** Page size. */
+  /** Page size, 1 to 100. */
   limit?: number
   /** Sort order. */
   order?: string
-  /** @deprecated Use `cursor` + `limit` instead. */
+  /** @deprecated Use `cursor` + `limit` instead. Page numbers start at 1. */
   page?: number
   /** @deprecated Use `limit` instead. */
   per_page?: number
@@ -185,7 +187,7 @@ export class Extractions {
     const result = await this.#transport.request<ExtractionList>({
       method: "GET",
       path: "/v1/extractions",
-      query: params as Record<string, string | number | boolean | undefined> | undefined,
+      query: listQuery(params),
     })
     return result.data
   }

@@ -19,7 +19,7 @@ export const sections: RawSection[] = [
       },
       {
         type: "paragraph",
-        text: "The client exposes resource objects for every API namespace: **documents**, **extractions**, **schemas**, **jobs**, **fields**, **credits**, **pricing**, and **usage**. Each resource provides typed methods that return structured responses with rate-limit and cost metadata attached.",
+        text: "The client exposes resource objects for every API namespace: **documents**, **extractions**, **schemas**, **jobs**, **fields**, **credits**, **pricing**, **usage**, and **webhooks**. Each resource provides typed methods that return structured responses with rate-limit and cost metadata attached.",
       },
       {
         type: "paragraph",
@@ -114,7 +114,7 @@ console.log(\`\${balance.balance_credits} credits remaining (\${balance.projecte
       {
         question: "What resources does the SDK expose?",
         answer:
-          "The client exposes documents, extractions, schemas, jobs, fields, credits, pricing, and usage as typed resource objects. Each provides methods that map to the corresponding REST API endpoints.",
+          "The client exposes documents, extractions, schemas, jobs, fields, credits, pricing, usage, and webhooks as typed resource objects. Each provides methods that map to the corresponding REST API endpoints.",
       },
       {
         question: "What file formats does the Talonic SDK support?",

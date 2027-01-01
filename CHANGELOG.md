@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Page through documents in the CLI with `talonic documents list --limit=N --cursor=<next_cursor>`. `--per-page` still works as an alias of `--limit`. Invalid page sizes and empty cursors fail before a request is sent.
+- Send a test event to a registered webhook with `webhooks.test()` and read receipts with `webhooks.deliveries()` and `webhooks.delivery()`. Each test needs an `idempotency_key`, which every retry repeats. These candidate routes require a matching API server.
+
 ### Fixed
 
+- Send `per_page` as `limit` when listing documents, extractions and jobs, so the requested page size takes effect. Different `limit` and `per_page` values, or `cursor` together with `page`, throw `invalid_pagination` before a request is sent.
+- Read `retry_after_seconds` from any error body when the `Retry-After` header is missing or unreadable. A daily limit is raised immediately with its wait in `retryAfterSeconds`.
 - Honor `Retry-After` on rate limits and server errors. For waits over 60 seconds, surface the delay immediately. A far-future rate reset also stops automatic retries.
 - Stop repeating unkeyed extractions after timeouts, lost responses and server errors. Supply `idempotency_key` on the first request to retry the same work safely.
 

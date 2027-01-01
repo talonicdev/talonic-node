@@ -262,8 +262,12 @@ export function errorFromResponse(input: {
     retry_after_seconds?: unknown
     retryable?: unknown
   } | null
-  const wait = retryAfterSeconds(input.retryAfter)
-  const nested = details?.error as { retryable?: unknown } | null
+  const nested = details?.error as { retryable?: unknown; retry_after_seconds?: unknown } | null
+  // Some refusals carry the delay only in the body. A readable header wins.
+  const wait =
+    retryAfterSeconds(input.retryAfter) ??
+    retryAfterSeconds(details?.retry_after_seconds) ??
+    retryAfterSeconds(nested?.retry_after_seconds)
   const refused = details?.retryable === false || nested?.retryable === false
   const requestId =
     parsed?.requestId ??
@@ -283,7 +287,7 @@ export function errorFromResponse(input: {
   const down = "idempotency_unavailable"
   const wireCode = parsed?.code ?? details?.error
   if ((status === 409 && wireCode === busy) || (status === 503 && wireCode === down)) {
-    const delay = wait ?? retryAfterSeconds(details?.retry_after_seconds) ?? 2
+    const delay = wait ?? 2
     const ErrorType = status === 503 ? TalonicServerError : TalonicValidationError
     return new ErrorType({
       code: wireCode,

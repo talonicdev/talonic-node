@@ -1,7 +1,7 @@
 import { TalonicError } from "../errors.js"
 import type { Transport } from "../transport.js"
 import type { WithRateLimit } from "../types.js"
-import type { Pagination } from "./pagination.js"
+import { listQuery, type Pagination } from "./pagination.js"
 
 /**
  * Triage signals attached to a document by the Talonic classification
@@ -108,8 +108,11 @@ export interface DocumentList {
  *
  * The API uses cursor-based pagination: pass `limit` to set page size,
  * and pass the `next_cursor` from a previous response as `cursor` to
- * fetch the next page. Legacy `page` / `per_page` are accepted as
- * aliases for compatibility but cursor-based is the canonical form.
+ * fetch the next page. Keep the same filters and order between pages.
+ * Each call fetches one page.
+ *
+ * `per_page` is sent as `limit`. Different `limit` and `per_page` values,
+ * or `cursor` together with `page`, throw `invalid_pagination` locally.
  *
  * @public
  */
@@ -124,11 +127,11 @@ export interface ListDocumentsParams {
   search?: string
   /** Cursor token from a previous response's `pagination.next_cursor`. */
   cursor?: string
-  /** Page size. */
+  /** Page size, 1 to 100. */
   limit?: number
   /** Sort order, e.g. `"created_at:desc"`. */
   order?: string
-  /** @deprecated Use `cursor` + `limit` instead. */
+  /** @deprecated Use `cursor` + `limit` instead. Page numbers start at 1. */
   page?: number
   /** @deprecated Use `limit` instead. */
   per_page?: number
@@ -275,7 +278,7 @@ export class Documents {
     const result = await this.#transport.request<DocumentList>({
       method: "GET",
       path: "/v1/documents",
-      query: params as Record<string, string | number | boolean | undefined> | undefined,
+      query: listQuery(params),
     })
     return result.data
   }
